@@ -52,7 +52,10 @@ npx shadcn@latest add https://template.niniworks.com/r/niniworks-all.json
 
 Every Niniworks app includes a tiny, non-distracting credit footer that **automatically hides** when a client buys out (*beli putus*) and moves to their own custom domain.
 
-- **Master logo assets:** Copy `assets/niniworks-logo.png` (high-contrast black, transparent PNG, for light UI) and/or `assets/niniworks-logo-white.png` (white, transparent PNG, for dark sidebars) to `public/brand/`.
+- **Master logo assets:**
+  - Browser tab favicon (orange): Copy `assets/icon.png` → `src/app/icon.png` (and remove default `src/app/favicon.ico`) so every Niniworks app displays the orange Nini logo in browser tabs; copy `assets/niniworks-logo-orange.png` → `public/brand/` for app header/OG card.
+  - WhatsApp / social link preview (`openGraph.images`): Include `metadataBase` and a `1200×630` `og-image.png` in `src/app/layout.tsx` (`openGraph.images` + `twitter.images`) so shared links in WhatsApp show a clean preview card.
+  - Footer credit watermark: Copy `assets/niniworks-logo.png` (high-contrast black, transparent PNG, for light UI) and/or `assets/niniworks-logo-white.png` (white, transparent PNG, for dark sidebars) to `public/brand/`.
 - **Placement (ONLY 2 places):** Bottom of sidebar and bottom of Login page.
 - **Styling:** Small & muted (`text-[11px] text-slate-400`, logo height `14px`–`16px`, subtle opacity).
 - **Mandatory `print:hidden`:** NEVER render on printed PDFs, invoices, receipts, BA, or client reports.
