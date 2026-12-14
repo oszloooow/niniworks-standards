@@ -5,7 +5,7 @@ Letakkan salinan file ini di root proyek aplikasi Niniworks (atau baca langsung 
 ## 0. Identitas & Suara Niniworks
 - **Identitas:** Niniworks (`niniworks.com`) — web app & eksperimen digital dari Nini.
 - **Vibe:** *"Fun tools. Gets the job done."* — simpel, santai, langsung beres, tanpa jargon korporat atau kata-kata kaku/cringe.
-- **Penamaan Produk Demo/Internal:** Pendek dengan awalan `Nini` + fungsi (mis. `NiniBuild`, `NiniKitchen`, `NiniPOS`, `NiniCash`, `NiniPager`).
+- **Penamaan Produk Demo/Internal:** Pendek dengan awalan `Nini` + fungsi (mis. `NiniCafe`, `NiniShop`, `NiniBuild`, `NiniKitchen`, `NiniCash`).
 - **Aset & Registry:** `template.niniworks.com` (komponen UI + favicon oranye + OG card).
 
 ## 1. Standar Bisnis & UX

@@ -12,7 +12,7 @@ Standard technical, branding, and VPS production blueprint for all Niniworks web
 - **What is Niniworks:** Web app & eksperimen digital dari Nini (`niniworks.com`).
 - **Tagline / Vibe:** *"Fun tools. Gets the job done."* — santai, langsung ke inti, ramah dipakai harian, **nol jargon korporat / cringe** (hindari kalimat kaku seperti "solusi transformasi digital terintegrasi" atau "divisi teknologi").
 - **Visual Signature:** Plus Jakarta Sans, lembut & lega, aksen default oranye Nini (`#ff6a00` dekorasi, `#c2410c` tombol utama demi kontras ≥ 4,5:1), favicon logo Nini oranye, dan watermark `<BrandFooter />` mungil yang otomatis hilang di domain custom klien (*beli putus*).
-- **Product Naming (Demo / Internal Suite):** Pendek, ceria, pakai awalan `Nini` + fungsi jelas (contoh: `NiniBuild`, `NiniKitchen`, `NiniPOS`, `NiniCash`, `NiniPager`).
+- **Product Naming (Demo / Internal Suite):** Pendek, ceria, pakai awalan `Nini` + fungsi jelas (contoh: `NiniCafe`, `NiniShop`, `NiniBuild`, `NiniKitchen`, `NiniCash`).
 - **Ecosystem Links:** `niniworks.com` (portal utama) · `template.niniworks.com` (UI kit & shadcn registry).
 
 ## When to Use
