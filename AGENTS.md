@@ -2,6 +2,12 @@
 
 Letakkan salinan file ini di root proyek aplikasi Niniworks (atau baca langsung dari repo `niniworks-standards`) agar **model atau coding IDE apa pun** (Antigravity, Claude Code, Codex, Cursor, Windsurf, Copilot) otomatis mengikuti standar yang sama.
 
+## 0. Identitas & Suara Niniworks
+- **Identitas:** Niniworks (`niniworks.com`) — web app & eksperimen digital dari Nini.
+- **Vibe:** *"Fun tools. Gets the job done."* — simpel, santai, langsung beres, tanpa jargon korporat atau kata-kata kaku/cringe.
+- **Penamaan Produk Demo/Internal:** Pendek dengan awalan `Nini` + fungsi (mis. `NiniBuild`, `NiniKitchen`, `NiniPOS`, `NiniCash`, `NiniPager`).
+- **Aset & Registry:** `template.niniworks.com` (komponen UI + favicon oranye + OG card).
+
 ## 1. Standar Bisnis & UX
 - **Anti-Ribet Operational UX:** Gunakan bahasa operasional sehari-hari dalam Bahasa Indonesia. Jangan tampilkan istilah akuntansi mentah (kode COA, debit/kredit jurnal, tutup buku manual) ke staf operasional — hitung posisi keuangan otomatis di latar belakang.
 - **Master Data Dinamis Terhubung:** Jangan hardcode opsi referensi (kategori, satuan, merek, lokasi, akun bank/kas, kategori pengeluaran, peran). Buat sebagai Master Data dinamis dengan soft-deactivation (`is_active`) dan inline quick-add.

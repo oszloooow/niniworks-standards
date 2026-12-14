@@ -6,7 +6,14 @@ description: Use when designing, scaffolding, or preparing to deploy any new Nin
 # Niniworks App Blueprint
 
 ## Overview
-Standard technical, branding, and VPS production blueprint for all Niniworks business apps (`*.niniworks.com`). Pairs with `superpowers:brainstorming` (which governs discovery and design review) and global rules (`app-building-standards.md`, `confirm-before-deploy.md`, `critical-pushback.md`, `dummy-data-blacklist.md`) without duplicating them.
+Standard technical, branding, and VPS production blueprint for all Niniworks web apps (`*.niniworks.com`). Pairs with `superpowers:brainstorming` (which governs discovery and design review) and global rules (`app-building-standards.md`, `confirm-before-deploy.md`, `critical-pushback.md`, `dummy-data-blacklist.md`) without duplicating them.
+
+## 0. Niniworks Identity & Voice
+- **What is Niniworks:** Web app & eksperimen digital dari Nini (`niniworks.com`).
+- **Tagline / Vibe:** *"Fun tools. Gets the job done."* — santai, langsung ke inti, ramah dipakai harian, **nol jargon korporat / cringe** (hindari kalimat kaku seperti "solusi transformasi digital terintegrasi" atau "divisi teknologi").
+- **Visual Signature:** Plus Jakarta Sans, lembut & lega, aksen default oranye Nini (`#ff6a00` dekorasi, `#c2410c` tombol utama demi kontras ≥ 4,5:1), favicon logo Nini oranye, dan watermark `<BrandFooter />` mungil yang otomatis hilang di domain custom klien (*beli putus*).
+- **Product Naming (Demo / Internal Suite):** Pendek, ceria, pakai awalan `Nini` + fungsi jelas (contoh: `NiniBuild`, `NiniKitchen`, `NiniPOS`, `NiniCash`, `NiniPager`).
+- **Ecosystem Links:** `niniworks.com` (portal utama) · `template.niniworks.com` (UI kit & shadcn registry).
 
 ## When to Use
 - Starting a new client or internal business web app (e.g., POS, finance, proyek, katering, inventory, HR/absensi)
