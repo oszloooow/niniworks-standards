@@ -32,7 +32,7 @@ Panggil dengan nama lewat alat skill. Bila agent tidak punya alat itu, baca berk
 ## Aturan yang selalu berlaku
 - Semua teks tampilan Bahasa Indonesia, nada santai, tanpa jargon korporat. Tanpa em dash.
 - Verifikasi data dan kode nyata sebelum menyetujui usulan. Bila bentrok dengan domain atau data, bantah dulu dengan bukti dan tawarkan 1 sampai 2 alternatif. Bila pemilik tetap pada pilihannya, kerjakan.
-- Data contoh dan seed berlabel peran (`Owner`, `Admin Toko`, `Kasir`, `Gudang`, `Kurir`), tanpa nama orang fiktif. Jangan pakai nama "Dina" di data contoh, seed, fixture, atau contoh UI.
+- Data contoh dan seed berlabel peran (`Owner`, `Admin Toko`, `Kasir`, `Gudang`, `Kurir`), tanpa nama orang, nyata atau fiktif, di data contoh, seed, fixture, dan contoh UI.
 - Bahasa operasional sehari-hari untuk staf: jangan tampilkan kode COA atau debit/kredit.
 - Opsi referensi (kategori, satuan, lokasi, peran) berupa master data dinamis dengan `is_active` dan tambah cepat di tempat, bukan hardcode.
 - Rahasia, IP server, dan akses SSH tidak masuk repo.

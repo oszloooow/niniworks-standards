@@ -16,4 +16,4 @@
 Pengguna dan peran (`UsersScreen`), profil (`ProfileScreen`), pengaturan usaha (`SettingsScreen`: nama, logo, alamat), riwayat aktivitas (`AuditScreen`), 403, 404, error.
 
 ## Versi standar
-`nini.json` mencatat `standard`; pemeriksa memberi tahu aplikasi yang tertinggal.
+`nini.json` mencatat `standard`. Pemeriksa `scripts/nini-check` (Tugas 12) akan memberi tahu aplikasi yang tertinggal; sampai ada, pakai daftar periksa manual di `nini-qa/guides/test.md`.

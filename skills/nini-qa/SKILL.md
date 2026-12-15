@@ -11,7 +11,7 @@ Gerbang sebelum deploy. Jalankan sendiri dan tempel hasilnya; jangan klaim lolos
 1. `npx tsc --noEmit`
 2. `npm test` (Vitest)
 3. `npm run build`
-4. Pemeriksa standar: tidak ada warna di luar tema, input uang atau password biasa, atau tombol buatan sendiri; `nini.json` versi standar.
+4. Pemeriksa standar `scripts/nini-check` (dibuat di Tugas 12; belum ada sampai itu). Sampai skrip ada, jalankan daftar periksa manual di `guides/test.md`. Jangan pernah menyatakan pemeriksa lolos bila skripnya tidak ada atau tidak dijalankan.
 5. Cek keamanan (`guides/keamanan.md`).
 6. Cek tampilan 320 sampai 2560px dan HP mendatar, di gaya `pro` dan `fun`, tanpa scroll horizontal.
 

@@ -1,5 +1,7 @@
 # Rollback
 
+Garis besar; skrip lengkap ada di `scripts/` (Tugas 13).
+
 Kapan: `/api/health` gagal, galat massal setelah deploy, atau pemilik minta.
 
 1. Kembalikan kode ke versi yang dicatat, `npm ci`, `npm run build`, restart PM2.

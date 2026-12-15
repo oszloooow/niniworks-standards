@@ -1,5 +1,7 @@
 # Pantau
 
+Garis besar, perintah lengkap ada di `scripts/` (Tugas 13). Sampai ada, jalankan perintah baca saja yang disebut di sini.
+
 Periksa (hanya baca):
 - Daftar aplikasi dan port (`pm2 ls`); catat di `~/.config/niniworks/server.md`. Aplikasi bind `127.0.0.1`.
 - RAM dan swap (`free -h`), disk (`df -h`), proses boros.

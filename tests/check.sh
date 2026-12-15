@@ -19,7 +19,7 @@ GUIDES_nini_server="pantau backup-restore insiden"
 H="$(mktemp -d)"
 trap 'rm -rf "$H"' EXIT
 mkdir -p "$H/.claude/skills"
-ln -s /nonexistent/niniworks-app-blueprint "$H/.claude/skills/niniworks-app-blueprint"
+ln -s /nonexistent/niniworks-standards/skills/niniworks-app-blueprint "$H/.claude/skills/niniworks-app-blueprint"
 HOME="$H" bash "$REPO/install.sh" >/dev/null 2>&1; rc=$?
 check "install.sh pertama sukses" "[ $rc -eq 0 ]"
 for d in .claude/skills .agents/skills .gemini/config/skills; do
@@ -64,5 +64,38 @@ done
 check "nini fallback baca ../<nama>/SKILL.md" "grep -q '\.\./' '$REPO/skills/nini/SKILL.md'"
 check "tanpa em dash" "! grep -rIl '—' '$REPO/skills' '$REPO/install.sh' '$REPO/AGENTS.md' '$REPO/README.md' | grep -q ."
 check "tanpa kata template aplikasi" "! grep -rIiE 'template (application|aplikasi)' '$REPO/skills' '$REPO/AGENTS.md' '$REPO/README.md' | grep -q ."
+
+# --- Putaran 1 ulasan ---
+# (e) install.sh: symlink milik jalur lain
+H3="$(mktemp -d)"; mkdir -p "$H3/.claude/skills" "$H3/other"
+ln -s "$H3/other" "$H3/.claude/skills/nini-qa"
+HOME="$H3" bash "$REPO/install.sh" >/dev/null 2>&1; rc=$?
+check "symlink nini* ke tempat lain ditolak, tidak dialihkan" "[ $rc -ne 0 ] && [ \"\$(readlink '$H3/.claude/skills/nini-qa')\" = '$H3/other' ]"
+rm -rf "$H3"
+H4="$(mktemp -d)"; mkdir -p "$H4/.claude/skills" "$H4/lain"
+ln -s "$H4/lain" "$H4/.claude/skills/niniworks-app-blueprint"
+HOME="$H4" bash "$REPO/install.sh" >/dev/null 2>&1; rc=$?
+check "blueprint milik tempat lain tidak dibuang" "[ -L '$H4/.claude/skills/niniworks-app-blueprint' ]"
+rm -rf "$H4"
+H5="$(mktemp -d)"; mkdir -p "$H5/.claude/skills"
+ln -s "$H5/x/niniworks-standards/skills/niniworks-app-blueprint" "$H5/.claude/skills/niniworks-app-blueprint"
+HOME="$H5" bash "$REPO/install.sh" >/dev/null 2>&1
+check "blueprint milik niniworks-standards dibuang" "[ ! -L '$H5/.claude/skills/niniworks-app-blueprint' ]"
+rm -rf "$H5"
+check "install.sh tanpa komentar '..' nyasar" "! grep -q '\.\.\$' '$REPO/install.sh'"
+# (d) nama pribadi tidak ada di repo
+check "tidak ada nama pribadi terlarang di repo" "! grep -rIiw 'd[i]na' '$REPO' --exclude-dir=.git | grep -q ."
+# (a) pemeriksa jujur
+check "nini-qa menyebut scripts/nini-check dan daftar periksa manual" "grep -q 'scripts/nini-check' '$REPO/skills/nini-qa/SKILL.md' && grep -q 'Sampai skrip ada, jalankan daftar periksa manual' '$REPO/skills/nini-qa/guides/test.md'"
+check "daftar periksa manual punya grep" "grep -q 'grep ' '$REPO/skills/nini-qa/guides/test.md'"
+# (b) health route
+check "nini-backend punya potongan /api/health" "grep -rq 'SELECT 1' '$REPO/skills/nini-backend/guides' && grep -rq '503' '$REPO/skills/nini-backend/guides'"
+check "deploy.md menyebut asal route health" "grep -q 'nini-backend' '$REPO/skills/nini-deploy/guides/deploy.md' && grep -q 'api/health' '$REPO/skills/nini-deploy/guides/deploy.md'"
+# (c) garis besar
+check "deploy dan insiden menandai garis besar (Tugas 13)" "grep -q 'garis besar' '$REPO/skills/nini-deploy/guides/deploy.md' && grep -q 'Tugas 13' '$REPO/skills/nini-deploy/guides/deploy.md' && grep -q 'Tugas 13' '$REPO/skills/nini-server/guides/pantau.md'"
+check "nini-server punya panduan hardening [usulan]" "grep -q 'usulan' '$REPO/skills/nini-server/guides/hardening.md' && grep -q 'guides/hardening.md' '$REPO/skills/nini-server/SKILL.md'"
+# minor
+check "nini-backend tidak menyebut ulang email di pasang" "! grep -q 'dan \`email\`' '$REPO/skills/nini-backend/SKILL.md'"
+check "contoh seed admin pertama via createAccount" "grep -q 'createAccount' '$REPO/skills/nini-backend/guides/auth.md'"
 
 echo; [ $FAILS -eq 0 ] && echo "SEMUA LULUS" || { echo "$FAILS GAGAL"; exit 1; }

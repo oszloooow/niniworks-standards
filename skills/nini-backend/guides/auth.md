@@ -1,7 +1,15 @@
 # Auth
 
 ## Pendaftaran
-- Undangan (default): admin membuat akun; pengguna menerima link sekali pakai, berlaku 24 jam, bisa dikirim ulang. Admin pertama lewat skrip.
+- Undangan (default): admin membuat akun; pengguna menerima link sekali pakai, berlaku 24 jam, bisa dikirim ulang. Admin pertama dibuat oleh aplikasi sendiri lewat skrip seed (bukan bagian kit), memakai `createAccount` yang tidak memeriksa pelaku. Jalankan sekali, jangan diekspor sebagai server action:
+```ts
+// scripts/seed-admin.ts (jalankan manual di server)
+import { createAccount } from "@/ui/niniworks/auth/server/flows";
+import { auth } from "@/lib/nini-auth"; // instans Better Auth aplikasi
+const { inviteUrl } = await createAccount(auth, { name: "Owner", email: process.env.FIRST_ADMIN_EMAIL!, role: "admin" });
+console.log("Kirim link ini ke admin pertama (jangan simpan di log):", inviteUrl);
+```
+
 - Register publik (dinyalakan per aplikasi): nama, email, password, konfirmasi, persetujuan syarat; aktif setelah OTP email. Peran awal terendah. Email yang sudah terdaftar tidak diberi tahu di layar; pemiliknya dikirimi email. `register` menjawab OK walau SMTP gagal (anti-enumerasi).
 - Akun tanpa email (kasir): admin membuat link reset sekali pakai.
 

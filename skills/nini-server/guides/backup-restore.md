@@ -1,5 +1,7 @@
 # Cadangan dan restore
 
+Garis besar, perintah lengkap (`pg_dump`, jadwal, restore) ada di `scripts/` (Tugas 13).
+
 - Cadangan database harian (`pg_dump`), bernama bertanggal, dengan masa simpan jelas.
 - Salinan di luar server (penyimpanan terpisah), bukan hanya di VPS yang sama.
 - Uji restore berkala ke database sementara, bukan ke produksi; catat hasilnya.

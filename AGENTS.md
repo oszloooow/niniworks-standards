@@ -19,7 +19,7 @@ Salin berkas ini ke root proyek aplikasi Niniworks (atau baca dari repo `niniwor
 - Aksi hapus atau batalkan minta konfirmasi dan menyebut nama datanya.
 - Excel export menetralkan sel berawalan rumus. Laporan dan export tidak memuat kredit Niniworks.
 - Izin dicek di server; menyembunyikan tombol di UI bukan keamanan.
-- Data contoh berlabel peran (`Owner`, `Admin Toko`, `Kasir`), tanpa nama orang fiktif. Jangan pakai nama "Dina".
+- Data contoh berlabel peran (`Owner`, `Admin Toko`, `Kasir`), tanpa nama orang, nyata atau fiktif.
 - Bahasa operasional untuk staf, tanpa istilah akuntansi mentah. Opsi referensi berupa master data dinamis (`is_active`).
 
 ## 3. Stack

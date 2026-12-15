@@ -16,3 +16,4 @@ description: Pakai untuk urusan VPS Niniworks: memantau aplikasi dan port, RAM, 
 - `guides/pantau.md`: daftar aplikasi dan port, RAM, disk, log, sistem, sertifikat, firewall
 - `guides/backup-restore.md`: cadangan harian, uji restore, salinan di luar server
 - `guides/insiden.md`: aplikasi mati
+- `guides/hardening.md`: SSH, fail2ban, ufw **[usulan]**

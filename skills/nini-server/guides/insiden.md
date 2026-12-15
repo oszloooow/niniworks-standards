@@ -1,5 +1,7 @@
 # Aplikasi mati
 
+Garis besar, perintah lengkap ada di `scripts/` (Tugas 13).
+
 Urutan (tahap baca dulu):
 1. `pm2 ls` dan `GET /api/health`: mati, restart berulang, atau health gagal?
 2. Log terakhir: galat DB, memori (`max_memory_restart`), port bentrok, `.env` hilang.
