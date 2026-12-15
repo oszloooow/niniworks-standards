@@ -21,6 +21,8 @@ Yang diperiksa:
 - `query-token`: token, password, atau kode di query string (`?token=`).
 - Dilewati: `node_modules`, `.next`, `out`, `.git`, `dist`, `build`, `coverage`, `public/r`.
 
+Rahasia (`secret-*`) tidak pernah bisa dikecualikan dengan `nini-ignore`; hanya di folder `test`/`tests`/`fixture`/`fixtures` boleh `nini-fixture-ignore: alasan`, dan itu tetap dilaporkan. Berkas yang dilewati (folder diabaikan, biner, kode di atas 1 MB untuk aturan gaya) dicantumkan di bagian "Dilewati" dan di `skipped` pada `--json`.
+
 Pengecualian beralasan: komentar `// nini-ignore: alasan` di baris yang sama atau baris tepat di atasnya (`{/* nini-ignore: alasan */}` di JSX). Pengecualian tidak disembunyikan: tampil di bagian "Pengecualian yang diizinkan" dengan alasannya, dan tanpa alasan malah menjadi pelanggaran (`ignore-tanpa-alasan`). Jelaskan tiap pengecualian ke pemilik.
 
 Setiap pelanggaran diperbaiki atau dijelaskan ke pemilik. Versi standar terkini ada di `scripts/nini-check --version`.

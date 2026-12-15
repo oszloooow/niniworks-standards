@@ -87,9 +87,26 @@ rm "$T/sec/src/app/kunci.ts.txt"
 printf 'export const t = "%s%s";\n' "ghp_" "abcdefghijklmnopqrstuvwxyz0123456789" > "$T/sec/src/app/t.ts"
 run "$T/sec"; expect "token github terdeteksi" 1 "[secret-token]" "t.ts:1"
 run --json "$T/sec"; has 'abcdefghijklmnopqrstuvwxyz0123456789' && bad "nilai rahasia tidak dicetak" || ok "nilai rahasia tidak dicetak"
-printf '// nini-ignore: nilai uji palsu untuk fixture\nexport const t = "%s%s";\n' "ghp_" "abcdefghijklmnopqrstuvwxyz0123456789" > "$T/sec/src/app/t.ts"
-run "$T/sec"; expect "pengecualian rahasia dilaporkan" 0 "LOLOS" "nilai uji palsu"
+# I1: rahasia tidak pernah bisa di-nini-ignore
+TOK="ghp_abcdefghijklmnopqrstuvwxyz0123456789"
+printf '// nini-ignore: nilai uji palsu\nexport const t = "%s";\n' "$TOK" > "$T/sec/src/app/t.ts"
+run "$T/sec"; expect "nini-ignore baris atas tidak menutup token" 1 "[secret-token]" "GAGAL"
+printf 'export const t = "%s"; // nini-ignore: nilai uji palsu\n' "$TOK" > "$T/sec/src/app/t.ts"
+run "$T/sec"; expect "nini-ignore baris sama tidak menutup token" 1 "[secret-token]"
+printf '// nini-fixture-ignore: nilai uji palsu\nexport const t = "%s";\n' "$TOK" > "$T/sec/src/app/t.ts"
+run "$T/sec"; expect "penanda fixture ditolak di luar folder tests/fixtures" 1 "[secret-token]"
 rm "$T/sec/src/app/t.ts"
+mkdir -p "$T/sec/tests/fixtures"
+printf '// nini-fixture-ignore: nilai uji palsu untuk fixture\nexport const t = "%s";\n' "$TOK" > "$T/sec/tests/fixtures/t.ts"
+run "$T/sec"; expect "penanda fixture di tests/fixtures dilaporkan sebagai pengecualian" 0 "LOLOS" "nilai uji palsu"
+printf '// nini-ignore: x\nexport const t = "%s";\n' "$TOK" > "$T/sec/tests/fixtures/t.ts"
+run "$T/sec"; expect "nini-ignore biasa tetap tidak menutup token di fixtures" 1 "[secret-token]"
+printf '// nini-fixture-ignore:\nexport const t = "%s";\n' "$TOK" > "$T/sec/tests/fixtures/t.ts"
+run "$T/sec"; expect "penanda fixture tanpa alasan gagal" 1 "[secret-token]"
+rm -r "$T/sec/tests"
+printf '// nini-ignore: contoh\n%s RSA %s\n' "$BEGIN" "$KEY" > "$T/sec/src/app/k.txt"
+run "$T/sec"; expect "kunci privat tidak bisa di-nini-ignore" 1 "[secret-key]"
+rm "$T/sec/src/app/k.txt"
 printf 'AKIA%s\n' "ABCDEFGHIJKLMNOP" > "$T/sec/README.md"
 run "$T/sec"; expect "kunci AWS di md terdeteksi" 1 "[secret-token]" "README.md:1"
 rm "$T/sec/README.md"
@@ -122,6 +139,85 @@ after="$(cd "$FX/clean" && find . -type f -exec cksum {} + | sort)"
 # versi tunggal: semua contoh nini.json di repo memakai versi yang sama dengan skrip
 CUR="$("$CHECK" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)"
 if grep -rIhoE '"standard": *"[0-9.]+"' "$REPO/skills" "$REPO/AGENTS.md" "$REPO/docs/superpowers/specs" | grep -v "\"$CUR\"" | grep -q .; then bad "contoh nini.json di skill memakai versi $CUR"; else ok "contoh nini.json di skill memakai versi $CUR"; fi
+
+# I2: JSON selalu valid, termasuk nama berkas dengan karakter kontrol
+valid_json() { # berkas
+  if command -v node >/dev/null 2>&1; then node -e 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))' "$1" 2>/dev/null
+  else python3 -m json.tool "$1" >/dev/null 2>&1; fi
+}
+mkdir -p "$T/ctl/src/app"; cp "$FX/clean/nini.json" "$T/ctl/"; cp "$FX/clean/src/app/layout.tsx" "$T/ctl/src/app/"
+CN="$(printf 'a\nb\tc\rd\001e')"
+printf 'export const x = <button>Simpan</button>;\n' > "$T/ctl/src/app/$CN.tsx"
+"$CHECK" --json "$T/ctl" > "$T/ctl.json" 2>&1; RC=$?
+[ $RC -eq 1 ] && valid_json "$T/ctl.json" && grep -q 'u000a' "$T/ctl.json" && grep -q 'u0009' "$T/ctl.json" && ok "json valid dengan nama berkas berkontrol" || bad "json valid dengan nama berkas berkontrol"
+OUT="$("$CHECK" "$T/ctl" 2>&1)"; RC=$?
+[ $RC -eq 1 ] && [ "$(printf '%s' "$OUT" | grep -c '\[raw-button\]')" = 1 ] && ok "teks: karakter kontrol diganti, satu baris temuan" || bad "teks: karakter kontrol diganti, satu baris temuan"
+mkdir -p "$T/ctl2"; cp -R "$FX/clean/." "$T/ctl2/"
+printf 'export const q = "%s";\n// \\ " backslash dan kutip\n' 'https://x/r?token=a"b\c' > "$T/ctl2/src/app/q.ts"
+"$CHECK" --json "$T/ctl2" > "$T/ctl2.json" 2>&1; valid_json "$T/ctl2.json" && ok "json valid dengan kutip dan backslash di cuplikan" || bad "json valid dengan kutip dan backslash di cuplikan"
+rm -r "$T/ctl" "$T/ctl2"
+
+# I3: tidak melewati diam-diam
+mkdir -p "$T/big"; cp -R "$FX/clean/." "$T/big/"
+{ i=0; while [ $i -lt 20000 ]; do printf 'baris isi biasa nomor %05d tanpa rahasia apa pun di sini sama sekali ok\n' $i; i=$((i+1)); done; printf 'AKIA%s\n' "ABCDEFGHIJKLMNOP"; head -c 1000000 /dev/zero | tr '\0' ' '; echo; } > "$T/big/data.txt"
+[ "$(wc -c < "$T/big/data.txt")" -gt 2000000 ] || bad "fixture besar kurang dari 2 MB"
+run "$T/big"; expect "kunci di berkas teks 2 MB tetap ketemu" 1 "[secret-token]" "data.txt:20001"
+{ printf 'export const b = <button>x</button>;\n'; head -c 2000000 /dev/zero | tr '\0' ' '; echo; } > "$T/big/src/app/besar.tsx"
+rm "$T/big/data.txt"
+run "$T/big"; expect "berkas kode besar dilaporkan Dilewati" 0 "Dilewati" "besar.tsx" "1 MB"
+run --json "$T/big"; has '"skipped":[' && has 'besar.tsx' && ok "json punya skipped" || bad "json punya skipped"
+head -c 2000 /dev/urandom > "$T/big/bin.dat"; printf '\000\001\002' >> "$T/big/bin.dat"
+run "$T/big"; expect "berkas biner dilaporkan Dilewati" 0 "bin.dat" "biner"
+rm -r "$T/big"
+
+# minor
+mkdir -p "$T/mi"; cp -R "$FX/clean/." "$T/mi/"
+mi() { # nama isi aturan(1=gagal) [berkas]
+  local f="${4:-src/app/m.tsx}"; printf '%s\n' "$2" > "$T/mi/$f"
+  run "$T/mi"
+  if [ "$3" = ok ]; then [ $RC -eq 0 ] && ok "$1" || bad "$1 (exit $RC)"; else [ $RC -eq 1 ] && has "[$3]" && ok "$1" || bad "$1 (exit $RC)"; fi
+  rm "$T/mi/$f"
+}
+mi "rgb() di luar token" 'export const c = { color: "rgb(255, 0, 0)" };' raw-color
+mi "hsl() di luar token" 'export const c = { color: "hsla(10 50% 50% / 0.5)" };' raw-color
+mi "rgb(var(--x)) boleh" 'export const c = { color: "rgb(var(--x))" };' ok
+mi "searchParams.set token" 'export const f = (u: URL, t: string) => u.searchParams.set("token", t);' query-token
+mi "URLSearchParams token" 'export const f = (t: string) => new URLSearchParams({ token: t });' query-token
+mi "href anchor tidak menutup satu baris" '<a href="#add" style={{ color: "#fff" }}>x</a>;' raw-color
+mi "href anchor saja boleh" '<a href="#add">x</a>;' ok
+mi "selektor id CSS bukan warna" '#add { margin: 0; }' ok src/app/m.css
+mi "selektor id CSS ber-koma bukan warna" 'a, #bad {' ok src/app/m.css
+mi "nilai CSS tetap warna" 'a { border: 1px solid #fff; }' raw-color src/app/m.css
+mi "Tailwind bracket tetap warna" 'export const c = <p className="bg-[#fff]">x</p>;' raw-color
+mi "entitas HTML bukan warna" 'export const c = <p>&#39;halo&#39; &#x27;</p>;' ok
+printf 'export const m = <input type="number" inputMode="decimal" name="harga" />;\n' > "$T/mi/src/app/m.tsx"
+run "$T/mi"; [ "$(printf '%s' "$OUT" | grep -c 'raw-money-input')" = 1 ] && ok "money dan number satu baris dilaporkan sekali" || bad "money dan number satu baris dilaporkan sekali"
+rm "$T/mi/src/app/m.tsx"
+printf '// <html lang="id" data-gaya="pro">\nexport default function L({ children }) { return <html lang="id"><body>{children}</body></html>; }\n' > "$T/mi/src/app/layout.tsx"
+run "$T/mi"; expect "data-gaya di komentar tidak dihitung" 1 "[data-gaya]"
+printf '{/* data-gaya */}\nexport default function L({ children }) { return <html lang="id"><body>{children}</body></html>; }\n' > "$T/mi/src/app/layout.tsx"
+run "$T/mi"; expect "data-gaya di komentar JSX tidak dihitung" 1 "[data-gaya]"
+cp "$FX/clean/src/app/layout.tsx" "$T/mi/src/app/layout.tsx"
+run -- "$T/mi"; expect "opsi -- diterima" 0 "LOLOS"
+mkdir -p "$T/-aneh"; cp -R "$FX/clean/." "$T/-aneh/"
+( cd "$T" && OUT="$("$CHECK" -- -aneh 2>&1)"; RC=$?; [ $RC -eq 0 ] && echo "$OUT" | grep -q LOLOS ) && ok "folder berawalan - lewat --" || bad "folder berawalan - lewat --"
+mkdir -p "$T/build"; cp -R "$FX/violations/raw-button/." "$T/build/"
+run "$T/build"; expect "folder yang bernama build tetap diperiksa" 1 "[raw-button]"
+for sh in zsh sh; do
+  if command -v $sh >/dev/null 2>&1; then
+    OUT="$($sh "$CHECK" "$FX/clean" 2>&1)"; RC=$?; [ $RC -eq 0 ] && has LOLOS && ok "dijalankan lewat $sh" || bad "dijalankan lewat $sh (exit $RC)"
+  fi
+done
+# semver sesuai aturan prerelease
+sv() { [ "$(NINI_CHECK_LIB=1 . "$CHECK"; cmp_ver "$1" "$2")" = "$3" ]; }
+okpre=1
+prev=""
+for v in 1.0.0-alpha 1.0.0-alpha.1 1.0.0-alpha.beta 1.0.0-beta 1.0.0-beta.2 1.0.0-beta.11 1.0.0-rc.1 1.0.0; do
+  if [ -n "$prev" ]; then sv "$prev" "$v" -1 || okpre=0; sv "$v" "$prev" 1 || okpre=0; fi
+  prev="$v"
+done
+sv 2.0.0+build.5 2.0.0 0 || okpre=0
+[ $okpre -eq 1 ] && ok "prerelease semver berurutan" || bad "prerelease semver berurutan"
 
 echo
 if [ "$FAILS" -eq 0 ]; then echo "SEMUA LOLOS"; else echo "$FAILS GAGAL"; exit 1; fi
