@@ -11,8 +11,13 @@
 NINI_NEEDS_BASH=0
 [ -z "${BASH_VERSION:-}" ] && NINI_NEEDS_BASH=1
 case ":${SHELLOPTS:-}:" in *:posix:*) NINI_NEEDS_BASH=1 ;; esac
+[ -n "${POSIXLY_CORRECT:-}" ] && NINI_NEEDS_BASH=1
 if [ "$NINI_NEEDS_BASH" = 1 ]; then
-  if command -v bash >/dev/null 2>&1; then exec env -u SHELLOPTS bash "$0" "$@"; fi
+  if [ "${NINI_REEXEC:-}" = 1 ]; then
+    echo "nini-check butuh bash biasa (bukan mode POSIX). Jalankan: env -u POSIXLY_CORRECT bash scripts/nini-check" >&2
+    exit 2
+  fi
+  if command -v bash >/dev/null 2>&1; then exec env -u SHELLOPTS -u POSIXLY_CORRECT NINI_REEXEC=1 bash "$0" "$@"; fi
   echo "nini-check butuh bash, tetapi bash tidak ditemukan." >&2
   exit 2
 fi
@@ -109,7 +114,7 @@ HELP
 done
 [ -z "$DIR" ] && DIR="."
 if [ ! -d "$DIR" ]; then echo "Folder tidak ditemukan: $DIR" >&2; exit 2; fi
-ROOT="$(cd -- "$DIR" && pwd)"
+ROOT="$(cd -- "$DIR" && pwd -P)"
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
@@ -122,9 +127,22 @@ i=1
 while [ $i -lt 32 ]; do printf -v "c" "\\x$(printf '%02x' "$i")"; CTRL[$i]="$c"; i=$((i+1)); done
 unset c
 
+# Pola token/kunci API (tanpa pembatas awal), dipakai untuk memindai dan menyamarkan.
+TOKEN_CORE='ghp_[A-Za-z0-9]{30,}|gho_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|sk_live_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|eyJ[A-Za-z0-9_-]{15,}\.eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{10,}'
+QTOK='token|access_token|refresh_token|api_key|apikey|otp|password|secret'
+# Samarkan nilai rahasia: pola token, nilai setelah ?token= dan sejenisnya, argumen searchParams.set.
+mask() {
+  local out
+  out="$(printf '%s' "$1" | sed -E \
+    -e "s/(^|[^A-Za-z0-9])($TOKEN_CORE)/\\1***/g" \
+    -e "s/([?&]($QTOK)=)[^&\"' \`)}#]+/\\1***/g" \
+    -e "s/((set|append)\\([[:space:]]*[\"'\`]($QTOK)[\"'\`][[:space:]]*,[[:space:]]*)[^)]*/\\1***/g")"
+  case "$out" in *URLSearchParams*) out="$(printf '%s' "$out" | sed -E "s/(($QTOK)[\"']?[[:space:]]*[:=][[:space:]]*)[^,})]*/\\1***/g")" ;; esac
+  printf '%s' "$out"
+}
 # Hanya ASCII tercetak, untuk cuplikan baris.
 clean() { printf '%s' "$1" | LC_ALL=C tr '\t\r' '  ' | LC_ALL=C tr -c '\40-\176' '?'; }
-snippet() { local s; s="$(clean "$1" | sed -E 's/^[[:space:]]+//')"; printf '%s' "${s:0:140}"; }
+snippet() { local s; s="$(mask "$(clean "$1")" | sed -E 's/^[[:space:]]+//')"; printf '%s' "${s:0:140}"; }
 # Escape JSON penuh: backslash, kutip, dan semua karakter kontrol < 0x20 menjadi \uXXXX.
 json_esc() {
   local s="$1" i c u bs='\' q='"'
@@ -151,11 +169,13 @@ vis() {
 }
 # rec JENIS berkas baris aturan pesan snippet
 rec() {
+  set -- "$1" "$(mask "$2")" "$3" "$4" "$(mask "$5")" "$6"
   printf '%s\037%s\037%s\037%s\037%s\n' "$(json_esc "$2")" "$3" "$4" "$(json_esc "$5")" "$(json_esc "$6")" >> "$TMP/$1"
   printf '%s\037%s\037%s\037%s\037%s\n' "$(vis "$2")" "$3" "$4" "$(vis "$5")" "$(vis "$6")" >> "$TMP/$1.t"
 }
 # recS berkas alasan
 recS() {
+  set -- "$(mask "$1")" "$2"
   printf '%s\037%s\n' "$(json_esc "$1")" "$(json_esc "$2")" >> "$TMP/S"
   printf '%s\037%s\n' "$(vis "$1")" "$(vis "$2")" >> "$TMP/S.t"
 }
@@ -173,8 +193,9 @@ find_ignore() { # berkas n teks penanda
     esac
   fi
   [ -z "$src" ] && return 0
-  REASON="$(printf '%s' "$src" | sed -E "s/.*$mark[[:space:]]*//; s/[[:space:]]*(\*\/|-->|\})+[[:space:]]*\$//; s/[[:space:]]+\$//")"
-  REASON="$(clean "$REASON")"
+  REASON="${src#*"$mark"}"
+  REASON="$(printf '%s' "$REASON" | sed -E 's/(\*\/|-->|\}).*$//; s/^[[:space:]]+//; s/[[:space:]]+$//')"
+  REASON="$(mask "$(clean "$REASON")")"
   if [ -z "$REASON" ]; then IGN=kosong; else IGN=ok; fi
 }
 
@@ -217,10 +238,13 @@ scan() { # berkas rel aturan pesan pola
 # Hapus komentar (// di awal atau setelah spasi, /* */, <!-- -->) tanpa mengubah nomor baris.
 strip_comments() {
   awk '
-  { line=$0; out=""; n=length(line); i=1
+  { line=$0; out=""; n=length(line); i=1; q=""
     while (i<=n) {
       if (inb=="c") { if (substr(line,i,2)=="*/") { inb=""; i+=2 } else i++; continue }
       if (inb=="h") { if (substr(line,i,3)=="-->") { inb=""; i+=3 } else i++; continue }
+      ch=substr(line,i,1)
+      if (q!="") { out=out ch; if (ch=="\\") { i++; out=out substr(line,i,1) } else if (ch==q) q=""; i++; continue }
+      if (ch=="\"" || ch=="\x27" || ch=="`") { q=ch; out=out ch; i++; continue }
       t2=substr(line,i,2)
       if (t2=="/*") { inb="c"; i+=2; continue }
       if (substr(line,i,4)=="<!--") { inb="h"; i+=4; continue }
@@ -237,7 +261,7 @@ MAXSTYLE=1048576
 # Daftar folder yang diabaikan (dicantumkan, tidak disembunyikan)
 while IFS= read -r -d '' d; do
   recS "${d#"$ROOT"/}" "folder diabaikan (node_modules, .next, out, .git, dist, build, coverage, test-results, .superpowers, public/r)"
-done < <(find "$ROOT" "${PRUNE[@]}" -print0)
+done < <(find -H "$ROOT" "${PRUNE[@]}" -print0)
 NOPRUNE=( -mindepth 1 \( -name node_modules -o -name .next -o -name out -o -name .git -o -name dist -o -name build -o -name coverage -o -name test-results -o -name .superpowers -o -path '*/public/r' \) -prune -o )
 
 # ---------- 1. nini.json ----------
@@ -270,8 +294,7 @@ fi
 # ---------- 2. aturan per berkas kode ----------
 HEXV='#([0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})([^0-9A-Za-z_-]|$)'
 Q="'"; BT='`'
-COLOR_CAND="[]:\"$Q$BT(=,[][[:space:]]*$HEXV|:[^;{]*[[:space:]]$HEXV|(^|[^A-Za-z0-9_-])(rgba?|hsla?)\\([[:space:]]*[0-9.]"
-QTOK='token|access_token|refresh_token|api_key|apikey|otp|password|secret'
+COLOR_CAND="[]:\"$Q$BT(=,[][[:space:]]*$HEXV|:[^;{]*([[:space:]]|solid|dashed|dotted|double|groove|ridge|inset|outset)$HEXV|(^|[^A-Za-z0-9_-])(rgba?|hsla?)\\([[:space:]]*[0-9.]"
 QUERY_RE="[?&]($QTOK)=|(searchParams|URLSearchParams|params)\\.(set|append)\\([[:space:]]*[\"$Q$BT]($QTOK)[\"$Q$BT]|URLSearchParams\\(.*($QTOK)[\"$Q]?[[:space:]]*[:=,]"
 KIT_SEEN="|"
 
@@ -327,7 +350,7 @@ while IFS= read -r -d '' f; do
     fi
     report "$f" "$rel" "$n" raw-input "Input buatan sendiri. Pakai Input, Textarea, Select, Checkbox, atau Switch dari kit." "$text"
   done < <(grep -nE '<input([[:space:]/>]|$)' "$f" 2>/dev/null | grep -vE 'type=.(hidden|checkbox|radio|file|range|password)|inputMode=.decimal|type[=:][[:space:]]*\{[^}]*password')
-done < <(find "$ROOT" "${NOPRUNE[@]}" -type f \( -iname '*.ts' -o -iname '*.tsx' -o -iname '*.js' -o -iname '*.jsx' -o -iname '*.mjs' -o -iname '*.cjs' -o -iname '*.mts' -o -iname '*.cts' -o -iname '*.css' -o -iname '*.scss' -o -iname '*.html' -o -iname '*.vue' -o -iname '*.svelte' \) -print0)
+done < <(find -H "$ROOT" "${NOPRUNE[@]}" -type f \( -iname '*.ts' -o -iname '*.tsx' -o -iname '*.js' -o -iname '*.jsx' -o -iname '*.mjs' -o -iname '*.cjs' -o -iname '*.mts' -o -iname '*.cts' -o -iname '*.css' -o -iname '*.scss' -o -iname '*.html' -o -iname '*.vue' -o -iname '*.svelte' \) -print0)
 
 # ---------- 3. data-gaya pada <html> (komentar diabaikan) ----------
 found_html=0
@@ -336,17 +359,17 @@ while IFS= read -r -d '' f; do
   grep -q '<html' "$TMP/strip" || continue
   found_html=1
   rel="${f#"$ROOT"/}"
-  if ! grep -q 'data-gaya' "$TMP/strip"; then
+  if ! tr '\n' ' ' < "$TMP/strip" | grep -oE '<html([^>]|=>)*>?' | grep -q 'data-gaya'; then
     n="$(grep -n '<html' "$TMP/strip" | head -1 | cut -d: -f1)"; text="$(sed -n "${n}p" "$f")"
-    report "$f" "$rel" "$n" data-gaya "<html> tanpa data-gaya. Pasang data-gaya=\"pro\" atau \"fun\" (readGaya(nini)); tanpa itu token gaya tidak berlaku." "$text"
+    report "$f" "$rel" "$n" data-gaya "Elemen <html> tanpa data-gaya. Pasang data-gaya=\"pro\" atau \"fun\" pada <html> (readGaya(nini)); tanpa itu token gaya tidak berlaku." "$text"
   fi
-done < <(find "$ROOT" "${NOPRUNE[@]}" -type f \( -name 'layout.tsx' -o -name 'layout.jsx' -o -name 'layout.js' -o -name 'index.html' \) -print0)
+done < <(find -H "$ROOT" "${NOPRUNE[@]}" -type f \( -name 'layout.tsx' -o -name 'layout.jsx' -o -name 'layout.js' -o -name 'index.html' \) -print0)
 if [ $found_html -eq 0 ]; then
   rec V "(proyek)" 0 "data-gaya" "Tidak ada layout dengan <html> (app/layout.tsx atau index.html), jadi data-gaya tidak bisa diperiksa. Pasang data-gaya di <html>." ""
 fi
 
 # ---------- 4. rahasia (tanpa batas ukuran, grep mengalir) ----------
-TOKEN_RE='(^|[^A-Za-z0-9])(ghp_[A-Za-z0-9]{30,}|gho_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|sk_live_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|eyJ[A-Za-z0-9_-]{15,}\.eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{10,})'
+TOKEN_RE="(^|[^A-Za-z0-9])($TOKEN_CORE)"
 KEY_RE='-----BEGIN ([A-Z]+ )*PRIVATE KEY-----'
 is_real_env() {
   case "$1" in
@@ -370,7 +393,7 @@ while IFS= read -r -d '' f; do
     [ -z "$hit" ] && continue
     report_secret "$f" "$rel" "${hit%%:*}" secret-token "Pola token atau kunci API ada di berkas. Cabut token itu dan pindahkan ke .env." "${hit#*:}"
   done < <(grep -nIE -- "$TOKEN_RE" "$f" 2>/dev/null)
-done < <(find "$ROOT" "${NOPRUNE[@]}" -type f -print0)
+done < <(find -H "$ROOT" "${NOPRUNE[@]}" -type f -print0)
 
 # .env: tidak boleh dilacak git, dan harus diabaikan git
 ISGIT=0
@@ -388,7 +411,7 @@ while IFS= read -r -d '' f; do
   elif ! grep -qE '^/?\.env' "$ROOT/.gitignore" 2>/dev/null; then
     rec V "$rel" 0 secret-env "$rel ada tetapi .gitignore tidak mengecualikannya. Tambahkan .env dan .env.* ke .gitignore." ""
   fi
-done < <(find "$ROOT" "${NOPRUNE[@]}" -type f \( -name '.env' -o -name '.env.*' \) -print0)
+done < <(find -H "$ROOT" "${NOPRUNE[@]}" -type f \( -name '.env' -o -name '.env.*' \) -print0)
 
 # ---------- keluaran ----------
 cnt() { wc -l < "$1" | tr -d ' '; }
@@ -415,14 +438,14 @@ if [ $JSON -eq 1 ]; then
     printf ']'
   }
   ok=true; [ "$nV" -gt 0 ] && ok=false
-  printf '{"standard":"%s","dir":"%s","ok":%s,' "$NINI_STANDARD_VERSION" "$(json_esc "$ROOT")" "$ok"
+  printf '{"standard":"%s","dir":"%s","ok":%s,' "$NINI_STANDARD_VERSION" "$(json_esc "$(mask "$ROOT")")" "$ok"
   emit "$TMP/V" violations v; printf ','
   emit "$TMP/W" warnings v; printf ','
   emit "$TMP/A" allowed a; printf ','
   emit "$TMP/S" skipped s
   printf '}\n'
 else
-  echo "nini-check (standar $NINI_STANDARD_VERSION) memeriksa: $(vis "$ROOT")"
+  echo "nini-check (standar $NINI_STANDARD_VERSION) memeriksa: $(vis "$(mask "$ROOT")")"
   show() { # berkas bentuk
     local file line rule msg snip loc
     if [ "$2" = s ]; then

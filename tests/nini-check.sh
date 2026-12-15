@@ -219,5 +219,65 @@ done
 sv 2.0.0+build.5 2.0.0 0 || okpre=0
 [ $okpre -eq 1 ] && ok "prerelease semver berurutan" || bad "prerelease semver berurutan"
 
+# ---- ronde 2 ----
+# N1: tidak ada loop exec tak berujung (POSIXLY_CORRECT)
+tmo() { "$@" & local p=$!; ( sleep 15; kill -9 $p ) >/dev/null 2>&1 & local k=$!; wait $p; local r=$?; kill $k 2>/dev/null; return $r; }
+OUT="$(POSIXLY_CORRECT=1 tmo bash "$CHECK" "$FX/clean" 2>&1)"; RC=$?
+[ $RC -eq 0 ] && has LOLOS && ok "POSIXLY_CORRECT=1 bash tidak looping" || bad "POSIXLY_CORRECT=1 bash tidak looping (exit $RC)"
+OUT="$(POSIXLY_CORRECT=1 tmo sh "$CHECK" "$FX/clean" 2>&1)"; RC=$?
+[ $RC -eq 0 ] && has LOLOS && ok "POSIXLY_CORRECT=1 sh tidak looping" || bad "POSIXLY_CORRECT=1 sh tidak looping (exit $RC)"
+OUT="$(NINI_REEXEC=1 POSIXLY_CORRECT=1 tmo bash "$CHECK" "$FX/clean" 2>&1)"; RC=$?
+[ $RC -eq 2 ] && has "bash" && ok "re-exec hanya sekali, lalu pesan jelas exit 2" || bad "re-exec hanya sekali (exit $RC)"
+
+# N2: reason tidak membocorkan rahasia
+mkdir -p "$T/n2/tests/fixtures"; cp -R "$FX/clean/." "$T/n2/"
+TOK="ghp_abcdefghijklmnopqrstuvwxyz0123456789"
+printf '/* nini-fixture-ignore: x */ export const k = "%s";\n' "$TOK" > "$T/n2/tests/fixtures/k.ts"
+run "$T/n2"; expect "komentar blok: lolos sebagai pengecualian" 0 "LOLOS" "alasan: x"
+has "$TOK" && bad "token tidak muncul di teks (komentar blok)" || ok "token tidak muncul di teks (komentar blok)"
+run --json "$T/n2"; has "$TOK" && bad "token tidak muncul di json (komentar blok)" || ok "token tidak muncul di json (komentar blok)"
+printf '// nini-fixture-ignore: contoh %s\nexport const k = "%s";\n' "$TOK" "$TOK" > "$T/n2/tests/fixtures/k.ts"
+run "$T/n2"; has "$TOK" && bad "token di dalam alasan tidak dicetak" || ok "token di dalam alasan tidak dicetak"
+printf '<!-- nini-ignore: aman --> <button>x</button> %s\n' "$TOK" > "$T/n2/tests/fixtures/k.tsx"
+run --json "$T/n2"; has "$TOK" && bad "token di baris tombol tidak dicetak" || ok "token di baris tombol tidak dicetak"
+printf '{/* nini-ignore: pustaka */}\n' > /dev/null
+rm "$T/n2/tests/fixtures/k.ts" "$T/n2/tests/fixtures/k.tsx"
+
+# N3: nilai query token disamarkan
+printf 'export const f = () => fetch("/x?token=SUPERSECRETVALUE123");\nexport const g = (u: URL) => u.searchParams.set("token", "SUPERSECRETVALUE123");\nexport const h = new URLSearchParams({ token: "SUPERSECRETVALUE123" });\nexport const i = <button>%s</button>;\n' "$TOK" > "$T/n2/src/app/q.tsx"
+run "$T/n2"; expect "query-token ditemukan" 1 "[query-token]"
+has "SUPERSECRETVALUE123" && bad "nilai token query tidak dicetak (teks)" || ok "nilai token query tidak dicetak (teks)"
+has "$TOK" && bad "pola rahasia di cuplikan lain disamarkan (teks)" || ok "pola rahasia di cuplikan lain disamarkan (teks)"
+run --json "$T/n2"
+has "SUPERSECRETVALUE123" && bad "nilai token query tidak dicetak (json)" || ok "nilai token query tidak dicetak (json)"
+has "$TOK" && bad "pola rahasia di cuplikan lain disamarkan (json)" || ok "pola rahasia di cuplikan lain disamarkan (json)"
+rm "$T/n2/src/app/q.tsx"
+# nama berkas yang mirip token
+printf 'export const a = 1;\n%s\n' "x" > "$T/n2/src/app/$TOK.tsx"
+printf '<button>x</button>\n' >> "$T/n2/src/app/$TOK.tsx"
+run "$T/n2"; has "$TOK" && bad "nama berkas mirip token disamarkan (teks)" || ok "nama berkas mirip token disamarkan (teks)"
+run --json "$T/n2"; has "$TOK" && bad "nama berkas mirip token disamarkan (json)" || ok "nama berkas mirip token disamarkan (json)"
+rm -r "$T/n2"
+
+# N4: akar pemindaian berupa symlink
+ln -s "$FX/violations/raw-button" "$T/link"
+run "$T/link"; expect "symlink ke proyek dipindai" 1 "[raw-button]"
+mkdir -p "$T/real/sub"; cp -R "$FX/violations/raw-button/." "$T/real/sub/"; ln -s "$T/real/sub" "$T/real/sublink"
+run "$T/real/sublink"; expect "symlink dalam path dipindai" 1 "[raw-button]"
+
+# minor ronde 2
+mkdir -p "$T/m2"; cp -R "$FX/clean/." "$T/m2/"
+m2() { local f="${4:-src/app/m.css}"; printf '%s\n' "$2" > "$T/m2/$f"; run "$T/m2"
+  if [ "$3" = ok ]; then [ $RC -eq 0 ] && ok "$1" || bad "$1 (exit $RC)"; else [ $RC -eq 1 ] && has "[$3]" && ok "$1" || bad "$1 (exit $RC)"; fi; rm "$T/m2/$f"; }
+m2 "solid#fff dianggap warna" 'a { border: 1px solid#fff; }' raw-color
+m2 "URL dengan fragmen bukan warna" 'a { background: url(x.png#add); }' ok
+m2 "/* di dalam string bukan komentar" 'export const r = "/api/*";' ok src/app/m.ts
+printf 'export const r = "/api/*";\nexport default function L({ children }) { return <html lang="id"><body data-gaya="pro">{children}</body></html>; }\n' > "$T/m2/src/app/layout.tsx"
+run "$T/m2"; expect "data-gaya di <body> bukan di <html>" 1 "[data-gaya]"
+printf 'export const r = "/api/*";\nexport default function L({ children }) {\n  return <html\n    lang="id"\n    data-gaya="fun"\n  ><body>{children}</body></html>;\n}\n' > "$T/m2/src/app/layout.tsx"
+run "$T/m2"; expect "tag <html> multibaris dengan data-gaya lolos" 0 "LOLOS"
+printf 'const m = "/api/*"; // lalu\nexport default function L({ children }) { return <html lang="id"><body>{children}</body></html>; } // data-gaya\n' > "$T/m2/src/app/layout.tsx"
+run "$T/m2"; expect "string /* tidak menelan sisa berkas; komentar akhir baris diabaikan" 1 "[data-gaya]"
+
 echo
 if [ "$FAILS" -eq 0 ]; then echo "SEMUA LOLOS"; else echo "$FAILS GAGAL"; exit 1; fi
