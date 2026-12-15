@@ -55,6 +55,21 @@ npx shadcn@latest add https://template.niniworks.com/r/niniworks-all.json
   - Mobile (`<768px`): 4-item bottom bar + "Lainnya" drawer; `DataTable` turns rows into cards with secondary columns in a collapsible Detail accordion.
   - `DataTable` ships with multi-field search, `asc`/`desc` sort, pagination, and `nyaman` (default) / `rapat` density toggle.
 
+### Tombol Aksi Tidak Boleh Overflow
+Berlaku di kolom **Aksi** tabel, kartu HP, header halaman/kartu, footer modal, dan baris Simpan/Batal. Semua tombol harus utuh di dalam wadahnya pada lebar 360px, 768px, dan 1280px, termasuk dengan label terpanjang dan semua tombol sesuai role tampil sekaligus.
+
+- Wadah tombol selalu boleh turun baris: `flex max-w-full flex-wrap gap-2` (tambah `justify-end` bila rata kanan).
+- Kolom Aksi di `DataTable` dengan 3 aksi atau lebih: tampilkan 1 aksi utama, sisanya di menu `⋯`. Tombol ikon saja wajib punya `aria-label` dan `title`.
+- Jangan pasang `whitespace-nowrap`, `flex-nowrap`, atau lebar tetap pada wadah tombol.
+- `overflow-hidden` bukan perbaikan: tombol yang terpotong tetap dihitung overflow. Pembungkus tabel kit memakai `overflow-hidden`, jadi cek tombol paling kanan benar-benar terlihat, bukan hanya tidak ada scroll horizontal.
+
+```tsx
+<div className="flex max-w-full flex-wrap justify-end gap-2">
+  <Button size="sm">Bayar</Button>
+  <Button size="sm" variant="secondary">Cetak Nota</Button>
+</div>
+```
+
 ## 2. Subtle Niniworks Branding Footer (`*.niniworks.com`)
 
 Every Niniworks app includes a tiny, non-distracting credit footer that **automatically hides** when a client buys out (*beli putus*) and moves to their own custom domain.
@@ -131,6 +146,7 @@ Before asking the user for deploy confirmation (per `confirm-before-deploy.md`):
 - [ ] `npm test` (Vitest) passes with zero failures
 - [ ] `npm run build` succeeds cleanly
 - [ ] `GET /api/health` verified locally (and post-deploy on `https://<client>.niniworks.com/api/health`)
+- [ ] Tombol aksi dicek di 360px, 768px, dan 1280px: tidak ada yang keluar wadah atau terpotong
 - [ ] `<BrandFooter />` verified: subtle on sidebar/login, absent on print views (`print:hidden`)
 
 ## Common Mistakes
