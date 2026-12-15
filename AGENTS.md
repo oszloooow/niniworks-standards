@@ -1,28 +1,36 @@
 # Niniworks Agent Standards (`AGENTS.md`)
 
-Letakkan salinan file ini di root proyek aplikasi Niniworks (atau baca langsung dari repo `niniworks-standards`) agar **model atau coding IDE apa pun** (Antigravity, Claude Code, Codex, Cursor, Windsurf, Copilot) otomatis mengikuti standar yang sama.
+Salin berkas ini ke root proyek aplikasi Niniworks (atau baca dari repo `niniworks-standards`) supaya agent atau IDE apa pun (Claude Code, Codex, Gemini/Antigravity, Cursor, Windsurf, Copilot) mengikuti standar yang sama. Versi lengkap ada di skill `nini` (`skills/nini/SKILL.md`); IDE yang membaca skill cukup memanggil `nini`.
 
-## 0. Identitas & Suara Niniworks
-- **Identitas:** Niniworks (`niniworks.com`) — web app & eksperimen digital dari Nini.
-- **Vibe:** *"Fun tools. Gets the job done."* — simpel, santai, langsung beres, tanpa jargon korporat atau kata-kata kaku/cringe.
-- **Penamaan Produk Demo/Internal:** Pendek dengan awalan `Nini` + fungsi (mis. `NiniCafe`, `NiniShop`, `NiniBuild`, `NiniKitchen`, `NiniCash`).
-- **Aset & Registry:** `template.niniworks.com` (komponen UI + favicon oranye + OG card).
+## 0. Identitas
+- Niniworks (`niniworks.com`): web app dan eksperimen digital dari Nini. Vibe: "Fun tools. Gets the job done." Santai, langsung beres, tanpa jargon korporat.
+- Produk sendiri bernama `Nini` + fungsi (`NiniCafe`, `NiniShop`, `NiniKitchen`).
+- Semua teks tampilan Bahasa Indonesia.
 
-## 1. Standar Bisnis & UX
-- **Anti-Ribet Operational UX:** Gunakan bahasa operasional sehari-hari dalam Bahasa Indonesia. Jangan tampilkan istilah akuntansi mentah (kode COA, debit/kredit jurnal, tutup buku manual) ke staf operasional — hitung posisi keuangan otomatis di latar belakang.
-- **Master Data Dinamis Terhubung:** Jangan hardcode opsi referensi (kategori, satuan, merek, lokasi, akun bank/kas, kategori pengeluaran, peran). Buat sebagai Master Data dinamis dengan soft-deactivation (`is_active`) dan inline quick-add.
-- **Ergonomi Daftar Universal:** Semua tabel & laporan wajib punya pencarian multi-kolom, sorting (`asc`/`desc`), dan pagination.
-- **Penamaan Demo Berbasis Peran:** Gunakan label peran (`Owner`, `Admin Toko`, `Kasir`, `Gudang`, `Kurir`), tanpa nama orang fiktif.
-- **Desain & Rencana di Awal:** Sebelum membangun app atau modul besar baru, susun Design Doc dan Implementation Plan untuk direview user dulu.
-- **Verifikasi Sebelum Setuju:** Cek data/kode aktual sebelum menyetujui usulan arsitektur/skema; beri masukan jujur jika ada konflik domain.
-- **Konfirmasi Sebelum Deploy:** Jangan pernah deploy ke produksi/VPS, restart PM2, atau push ke `main` tanpa konfirmasi eksplisit user.
+## 1. Cara kerja
+- Pembagian peran: `nini` (PM), `nini-ui`, `nini-backend`, `nini-qa`, `nini-deploy`, `nini-server`. Tanpa alat skill, baca `skills/<nama>/SKILL.md`.
+- Tanya sekali di awal: gaya `pro` atau `fun`, profil `web` atau `kiosk`. Catat di `nini.json`: `{"standard":"2.0.0","profile":"web","gaya":"pro"}`; pasang `data-gaya` di `<html>`.
+- Urutan: desain disetujui, rencana, bangun dengan test, periksa, minta izin deploy. Kerja belum selesai sebelum `npx tsc --noEmit`, `npm test`, `npm run build` hijau.
+- Verifikasi data dan kode nyata sebelum menyetujui usulan; bantah dengan bukti bila bentrok, lalu ikuti keputusan pemilik.
 
-## 2. Stack & Visual Niniworks
-- **Stack Default:** Next.js App Router + TypeScript + Tailwind CSS v4 + `lucide-react`, PostgreSQL + `drizzle-orm` (atau SQLite WAL untuk app ringan), `zod`, `@node-rs/argon2` + session cookie DB + RBAC `can()` + `audit_log`, **Vitest**, `exceljs` + `@media print`.
-- **UI Kit:** Pasang lewat `npx shadcn@latest add https://template.niniworks.com/r/niniworks-all.json`.
-  - Plus Jakarta Sans, lembut & lega, aksen default oranye Niniworks (override 1 variabel `--nw-accent` untuk klien beli putus).
-  - Tanpa scroll horizontal di HP/tablet/desktop; sidebar bisa di-collapse; tabel jadi kartu + accordion di HP.
-  - Tombol: satu tinggi 44px, label satu baris (wadahnya yang turun baris), aksi per baris sama lebar, tidak keluar wadah di 320–2560px. Kartu/tabel mengikuti lebar wadah (`@container`, batas 672px); tanpa `truncate` di sel tabel.
-  - `<BrandFooter />` mungil (`print:hidden`) hanya tampil di sidebar & login saat diakses via `*.niniworks.com` / `localhost`, otomatis hilang di domain klien sendiri.
-- **Produksi VPS:** Wajib ada `GET /api/health` (`SELECT 1`), PM2 langsung `node_modules/.bin/next start -p <PORT> -H 127.0.0.1` (`max_memory_restart: '500M'`), nama DB `<app>_prod`.
-- **Verifikasi Lokal:** `npx tsc --noEmit`, `npm test`, dan `npm run build` wajib hijau sebelum meminta konfirmasi deploy.
+## 2. Aturan keselamatan
+- Jangan deploy ke produksi atau VPS, restart PM2, atau push ke `main` tanpa konfirmasi eksplisit pemilik (kecuali pemilik menyuruh deploy di pesannya sekarang).
+- Rahasia, IP, dan akses SSH tidak masuk repo (simpan di `~/.config/niniworks/server.md`). Kode, password, dan token tidak masuk log atau URL.
+- Aksi hapus atau batalkan minta konfirmasi dan menyebut nama datanya.
+- Excel export menetralkan sel berawalan rumus. Laporan dan export tidak memuat kredit Niniworks.
+- Izin dicek di server; menyembunyikan tombol di UI bukan keamanan.
+- Data contoh berlabel peran (`Owner`, `Admin Toko`, `Kasir`), tanpa nama orang fiktif. Jangan pakai nama "Dina".
+- Bahasa operasional untuk staf, tanpa istilah akuntansi mentah. Opsi referensi berupa master data dinamis (`is_active`).
+
+## 3. Stack
+Next.js App Router, TypeScript, Tailwind v4, `lucide-react`, PostgreSQL + Drizzle, Better Auth, `zod`, `nodemailer` (SMTP), Recharts, `exceljs`, Vitest, Playwright. VPS + PM2 + Nginx + Cloudflare, `GET /api/health`, bind `127.0.0.1`.
+
+## 4. Komponen
+Dari registry `template.niniworks.com` (shadcn): `niniworks-base`, `form-kit`, `app-shell`, `feedback`, `data-table`, `auth`, `auth-server`, `email`, `pages`, `chart`, `report`, `niniworks-all`.
+`npx shadcn@latest add https://template.niniworks.com/r/niniworks-all.json`, lalu baca `src/ui/niniworks/README.md`.
+- Aksen `#ff6a00`, tombol utama `#c2410c`, latar `#fbf8f3`, tinta `#1f1a14`, Plus Jakarta Sans, mode terang, warna lewat variabel.
+- Kontrol 44px, label tombol satu baris, tanpa scroll horizontal di 320 sampai 2560px.
+- Pakai `MoneyInput`, `DecimalInput`, `PasswordInput`, `OtpInput`; jangan buat sendiri.
+- Pindah halaman setelah simpan di `onClose`, bukan `onSubmit`. Token undangan atau reset di fragmen URL (`#token=`).
+- Berkas server-only (`email/send.ts`, `auth/server/*`) tidak diimpor dari klien.
+- Password minimal 8 karakter. OTP 6 angka, 15 menit, 5 percobaan. Login: 5 gagal per 15 menit ditahan.

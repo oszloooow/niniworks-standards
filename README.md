@@ -1,25 +1,34 @@
 # Niniworks Standards
 
-Repo portabel berisi skill `niniworks-app-blueprint` dan `AGENTS.md` agar standar pembuatan aplikasi Niniworks bisa langsung dipakai di mesin, model, atau coding IDE mana pun.
+Enam skill dan `AGENTS.md` supaya standar aplikasi Niniworks berlaku di agent atau IDE mana pun.
 
-> **Catatan Keamanan:** Repo ini sengaja **tidak** menyimpan password, token API, IP VPS, nama database klien, atau file `.env`.
+| Skill | Peran |
+|---|---|
+| `nini` | PM: memilih peran, urutan kerja, stack, arsitektur |
+| `nini-ui` | Layar, komponen, gaya, teks, dashboard, laporan |
+| `nini-backend` | Data, izin, auth, OTP, email |
+| `nini-qa` | Test dan keamanan |
+| `nini-deploy` | Deploy dan rollback (selalu minta izin) |
+| `nini-server` | Pantau, cadangan, aplikasi mati |
 
-## Cara Pakai di Mesin / IDE Baru
+> **Keamanan:** repo ini tidak menyimpan password, token, IP server, atau `.env`.
+
+## Pasang
 
 ```bash
 git clone <url-repo-ini> niniworks-standards
 bash niniworks-standards/install.sh
 ```
 
-Perintah di atas memasang symlink `niniworks-app-blueprint` ke:
-- `~/.gemini/config/skills/` (Antigravity / Gemini CLI)
-- `~/.agents/skills/` (Codex / lintas-agent)
-- `~/.claude/skills/` (Claude Code)
+Skrip membuat symlink keenam skill ke `~/.claude/skills/` (Claude Code), `~/.agents/skills/` (Codex dan agent lintas-agent), dan `~/.gemini/config/skills/` (Gemini/Antigravity). Skrip tidak memakai sudo, membuang symlink lama `niniworks-app-blueprint`, dan berhenti dengan error bila ada folder asli bernama sama (tidak menimpa).
 
-Untuk IDE lain (Cursor, Windsurf, Copilot), salin `AGENTS.md` ke root proyek aplikasi.
+IDE tanpa skill (Cursor, Windsurf, Copilot): salin `AGENTS.md` ke root proyek.
 
-## UI Kit (`niniworks-ui`)
-Komponen UI publik berada di repo `niniworks-ui` (`https://template.niniworks.com`):
+## Komponen
+Registry shadcn di repo `niniworks-ui` (`https://template.niniworks.com`):
 ```bash
 npx shadcn@latest add https://template.niniworks.com/r/niniworks-all.json
 ```
+
+## Uji
+`bash tests/check.sh`
