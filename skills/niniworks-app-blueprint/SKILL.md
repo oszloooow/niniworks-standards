@@ -55,20 +55,25 @@ npx shadcn@latest add https://template.niniworks.com/r/niniworks-all.json
   - Mobile (`<768px`): 4-item bottom bar + "Lainnya" drawer; `DataTable` turns rows into cards with secondary columns in a collapsible Detail accordion.
   - `DataTable` ships with multi-field search, `asc`/`desc` sort, pagination, and `nyaman` (default) / `rapat` density toggle.
 
-### Tombol Aksi Tidak Boleh Overflow
-Berlaku di kolom **Aksi** tabel, kartu HP, header halaman/kartu, footer modal, dan baris Simpan/Batal. Semua tombol harus utuh di dalam wadahnya pada lebar 360px, 768px, dan 1280px, termasuk dengan label terpanjang dan semua tombol sesuai role tampil sekaligus.
+### Tombol: Ukuran Konsisten & Tidak Boleh Overflow
+Berlaku di semua tombol, termasuk kolom **Aksi** tabel, kartu HP, header, footer modal, dan Simpan/Batal.
 
-- Wadah tombol selalu boleh turun baris: `flex max-w-full flex-wrap gap-2` (tambah `justify-end` bila rata kanan).
-- Kolom Aksi di `DataTable` dengan 3 aksi atau lebih: tampilkan 1 aksi utama, sisanya di menu `⋯`. Tombol ikon saja wajib punya `aria-label` dan `title`.
-- Jangan pasang `whitespace-nowrap`, `flex-nowrap`, atau lebar tetap pada wadah tombol.
-- `overflow-hidden` bukan perbaikan: tombol yang terpotong tetap dihitung overflow. Pembungkus tabel kit memakai `overflow-hidden`, jadi cek tombol paling kanan benar-benar terlihat, bukan hanya tidak ada scroll horizontal.
+- **Satu tinggi: 44px** (`min-h-11`) di semua layar, untuk tombol, chip filter, tab, select, dan pagination. `size="sm"` tidak boleh lebih pendek di desktop.
+- **Label satu baris** (`whitespace-nowrap`, ikon `shrink-0`). Yang turun baris adalah wadahnya (`flex max-w-full flex-wrap gap-2`), bukan teks di dalam tombol.
+- **Aksi per baris data sama lebar:** dua kolom penuh di kartu (sisa ganjil melebar), ditumpuk selebar label terpanjang di tabel.
+- **Layout data mengikuti lebar wadah, bukan lebar layar** (`@container`), karena sidebar memakan ruang: kartu bila wadah < 672px, tabel bila >= 672px.
+- Jangan pakai `truncate` di sel tabel: teks itu tidak bisa menyusut dan mendorong kolom Aksi keluar. Pakai `break-words`.
+- `overflow-hidden` bukan perbaikan: tombol yang terpotong tetap dihitung overflow.
+- Dropdown di toolbar diberi `min-w-0 max-w-full`, supaya opsi terpanjang tidak melebarkannya.
 
 ```tsx
-<div className="flex max-w-full flex-wrap justify-end gap-2">
-  <Button size="sm">Bayar</Button>
-  <Button size="sm" variant="secondary">Cetak Nota</Button>
+<div className="grid w-full grid-cols-2 gap-2 @max-2xl:[&>:last-child:nth-child(odd)]:col-span-2 @2xl:ml-auto @2xl:w-max @2xl:grid-cols-1">
+  <Button size="sm" variant="secondary">Cetak A4</Button>
+  <Button size="sm">Lunas</Button>
 </div>
 ```
+
+**Cek ukuran:** 320, 360, 390, 600, 768, 820, 1024, 1280, 1920, 2560px, plus HP mendatar (667×375, 844×390), dengan semua role.
 
 ## 2. Subtle Niniworks Branding Footer (`*.niniworks.com`)
 
@@ -146,7 +151,7 @@ Before asking the user for deploy confirmation (per `confirm-before-deploy.md`):
 - [ ] `npm test` (Vitest) passes with zero failures
 - [ ] `npm run build` succeeds cleanly
 - [ ] `GET /api/health` verified locally (and post-deploy on `https://<client>.niniworks.com/api/health`)
-- [ ] Tombol aksi dicek di 360px, 768px, dan 1280px: tidak ada yang keluar wadah atau terpotong
+- [ ] Tombol dicek di 320–2560px termasuk HP mendatar: tinggi 44px, tidak keluar wadah, tidak terpotong
 - [ ] `<BrandFooter />` verified: subtle on sidebar/login, absent on print views (`print:hidden`)
 
 ## Common Mistakes

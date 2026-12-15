@@ -22,7 +22,7 @@ Letakkan salinan file ini di root proyek aplikasi Niniworks (atau baca langsung 
 - **UI Kit:** Pasang lewat `npx shadcn@latest add https://template.niniworks.com/r/niniworks-all.json`.
   - Plus Jakarta Sans, lembut & lega, aksen default oranye Niniworks (override 1 variabel `--nw-accent` untuk klien beli putus).
   - Tanpa scroll horizontal di HP/tablet/desktop; sidebar bisa di-collapse; tabel jadi kartu + accordion di HP.
-  - Tombol aksi (kolom Aksi, kartu HP, header, modal, Simpan/Batal) tidak boleh overflow atau terpotong di 360/768/1280px: wadah `flex max-w-full flex-wrap gap-2`; di tabel, 3 aksi atau lebih → 1 aksi utama + menu `⋯`.
+  - Tombol: satu tinggi 44px, label satu baris (wadahnya yang turun baris), aksi per baris sama lebar, tidak keluar wadah di 320–2560px. Kartu/tabel mengikuti lebar wadah (`@container`, batas 672px); tanpa `truncate` di sel tabel.
   - `<BrandFooter />` mungil (`print:hidden`) hanya tampil di sidebar & login saat diakses via `*.niniworks.com` / `localhost`, otomatis hilang di domain klien sendiri.
 - **Produksi VPS:** Wajib ada `GET /api/health` (`SELECT 1`), PM2 langsung `node_modules/.bin/next start -p <PORT> -H 127.0.0.1` (`max_memory_restart: '500M'`), nama DB `<app>_prod`.
 - **Verifikasi Lokal:** `npx tsc --noEmit`, `npm test`, dan `npm run build` wajib hijau sebelum meminta konfirmasi deploy.
