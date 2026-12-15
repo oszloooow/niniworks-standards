@@ -98,4 +98,12 @@ check "nini-server punya panduan hardening [usulan]" "grep -q 'usulan' '$REPO/sk
 check "nini-backend tidak menyebut ulang email di pasang" "! grep -q 'dan \`email\`' '$REPO/skills/nini-backend/SKILL.md'"
 check "contoh seed admin pertama via createAccount" "grep -q 'createAccount' '$REPO/skills/nini-backend/guides/auth.md'"
 
+# --- Putaran 2 ulasan ---
+check "tidak ada --include=* tanpa kutip di skill" "! grep -rnE -e '--include=[*]' '$REPO/skills' | grep -q ."
+check "hardening: konfirmasi login kunci di sesi KEDUA" "grep -q 'sesi kedua yang tetap terbuka' '$REPO/skills/nini-server/guides/hardening.md'"
+check "hardening: izinkan port SSH sebelum ufw enable" "grep -q 'izinkan port SSH di ufw SEBELUM ufw enable' '$REPO/skills/nini-server/guides/hardening.md'"
+check "hardening: urutan bernomor" "grep -q '^1\\. ' '$REPO/skills/nini-server/guides/hardening.md' && grep -q '^5\\. ' '$REPO/skills/nini-server/guides/hardening.md'"
+check "contoh seed: kanal pribadi, tidak di log atau CI" "grep -q 'kanal pribadi' '$REPO/skills/nini-backend/guides/auth.md' && grep -q 'CI' '$REPO/skills/nini-backend/guides/auth.md'"
+check "potongan health memuat sql select 1" "grep -rqF 'sql\`select 1\`' '$REPO/skills/nini-backend/guides/data.md'"
+
 echo; [ $FAILS -eq 0 ] && echo "SEMUA LULUS" || { echo "$FAILS GAGAL"; exit 1; }

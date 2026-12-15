@@ -12,11 +12,11 @@
 Skrip `scripts/nini-check` akan dibuat di Tugas 12. Sampai skrip ada, jalankan daftar periksa manual:
 ```bash
 # 1. Warna hex di luar token (hasil harus kosong selain tokens.css)
-grep -rnE '#[0-9a-fA-F]{3,8}\b' src --include=*.tsx --include=*.css | grep -v 'src/ui/niniworks/tokens.css'
+grep -rnE '#[0-9a-fA-F]{3,8}\b' src --include="*.tsx" --include="*.css" | grep -v 'src/ui/niniworks/tokens.css'
 # 2. Input password atau uang buatan sendiri (harus lewat PasswordInput / MoneyInput)
-grep -rnE 'type="password"|inputMode="decimal"' src --include=*.tsx | grep -v 'src/ui/niniworks/'
+grep -rnE 'type="password"|inputMode="decimal"' src --include="*.tsx" | grep -v 'src/ui/niniworks/'
 # 3. Tombol buatan sendiri (harus lewat Button / buttonClass)
-grep -rn '<button' src --include=*.tsx | grep -v 'src/ui/niniworks/'
+grep -rn '<button' src --include="*.tsx" | grep -v 'src/ui/niniworks/'
 # 4. Versi standar tercatat
 grep -E '"standard": *"2\.' nini.json
 ```
