@@ -9,15 +9,18 @@
 - Uji skill: beri agent tugas "buat halaman login" tanpa penjelasan lain; hasil harus memakai komponen standar.
 
 ## Pemeriksa standar
-Skrip `scripts/nini-check` akan dibuat di Tugas 12. Sampai skrip ada, jalankan daftar periksa manual:
-```bash
-# 1. Warna hex di luar token (hasil harus kosong selain tokens.css)
-grep -rnE '#[0-9a-fA-F]{3,8}\b' src --include="*.tsx" --include="*.css" | grep -v 'src/ui/niniworks/tokens.css'
-# 2. Input password atau uang buatan sendiri (harus lewat PasswordInput / MoneyInput)
-grep -rnE 'type="password"|inputMode="decimal"' src --include="*.tsx" | grep -v 'src/ui/niniworks/'
-# 3. Tombol buatan sendiri (harus lewat Button / buttonClass)
-grep -rn '<button' src --include="*.tsx" | grep -v 'src/ui/niniworks/'
-# 4. Versi standar tercatat
-grep -E '"standard": *"2\.' nini.json
-```
-Setiap temuan diperbaiki atau dijelaskan ke pemilik. Laporkan ini sebagai "daftar periksa manual", bukan "pemeriksa lolos".
+Jalankan dari repo `niniworks-standards`: `scripts/nini-check [--json] [folder aplikasi]` (bawaan folder saat ini). Hanya bash dan grep, tanpa jaringan, tidak menulis ke proyek. Keluar 0 bila tanpa pelanggaran, 1 bila ada, 2 bila salah pakai. `--json` untuk mesin.
+
+Yang diperiksa:
+- `raw-color`: warna hex di luar token (`tokens.css` dan `src/ui/niniworks/` dilewati).
+- `raw-password-input`, `raw-money-input`, `raw-button`, `raw-input`: kontrol buatan sendiri yang melewati `PasswordInput`, `MoneyInput` / `DecimalInput`, `Button`, dan `Input` dari kit.
+- `nini-json`: `nini.json` ada, valid, memuat `standard`, `profile` (`web` atau `kiosk`), dan `gaya` (`pro` atau `fun`).
+- `standar-lama` (peringatan, tidak menggagalkan): `standard` di `nini.json` lebih lama dari versi pemeriksa (perbandingan semver, 2.10.0 lebih baru dari 2.9.0).
+- `data-gaya`: `<html>` di layout tanpa `data-gaya`.
+- `secret-env`, `secret-key`, `secret-token`: `.env` dilacak atau tidak diabaikan git, kunci privat, pola token API. Nilainya tidak pernah dicetak.
+- `query-token`: token, password, atau kode di query string (`?token=`).
+- Dilewati: `node_modules`, `.next`, `out`, `.git`, `dist`, `build`, `coverage`, `public/r`.
+
+Pengecualian beralasan: komentar `// nini-ignore: alasan` di baris yang sama atau baris tepat di atasnya (`{/* nini-ignore: alasan */}` di JSX). Pengecualian tidak disembunyikan: tampil di bagian "Pengecualian yang diizinkan" dengan alasannya, dan tanpa alasan malah menjadi pelanggaran (`ignore-tanpa-alasan`). Jelaskan tiap pengecualian ke pemilik.
+
+Setiap pelanggaran diperbaiki atau dijelaskan ke pemilik. Versi standar terkini ada di `scripts/nini-check --version`.

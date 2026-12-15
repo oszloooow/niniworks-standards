@@ -86,8 +86,9 @@ check "install.sh tanpa komentar '..' nyasar" "! grep -q '\.\.\$' '$REPO/install
 # (d) nama pribadi tidak ada di repo
 check "tidak ada nama pribadi terlarang di repo" "! grep -rIiw 'd[i]na' '$REPO' --exclude-dir=.git | grep -q ."
 # (a) pemeriksa jujur
-check "nini-qa menyebut scripts/nini-check dan daftar periksa manual" "grep -q 'scripts/nini-check' '$REPO/skills/nini-qa/SKILL.md' && grep -q 'Sampai skrip ada, jalankan daftar periksa manual' '$REPO/skills/nini-qa/guides/test.md'"
-check "daftar periksa manual punya grep" "grep -q 'grep ' '$REPO/skills/nini-qa/guides/test.md'"
+check "nini-qa menyebut scripts/nini-check dengan pemakaian nyata" "grep -q 'scripts/nini-check' '$REPO/skills/nini-qa/SKILL.md' && grep -q 'nini-ignore: alasan' '$REPO/skills/nini-qa/guides/test.md' && [ -x '$REPO/scripts/nini-check' ]"
+check "tidak ada sisa kata interim pemeriksa" "! grep -rq 'Sampai skrip ada\|daftar periksa manual\|Tugas 12' '$REPO/skills' '$REPO/docs/superpowers/specs' '$REPO/AGENTS.md' '$REPO/README.md'"
+check "uji pemeriksa (tests/nini-check.sh)" "bash '$REPO/tests/nini-check.sh' >/dev/null 2>&1"
 # (b) health route
 check "nini-backend punya potongan /api/health" "grep -rq 'SELECT 1' '$REPO/skills/nini-backend/guides' && grep -rq '503' '$REPO/skills/nini-backend/guides'"
 check "deploy.md menyebut asal route health" "grep -q 'nini-backend' '$REPO/skills/nini-deploy/guides/deploy.md' && grep -q 'api/health' '$REPO/skills/nini-deploy/guides/deploy.md'"

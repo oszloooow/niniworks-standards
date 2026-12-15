@@ -11,7 +11,7 @@ Gerbang sebelum deploy. Jalankan sendiri dan tempel hasilnya; jangan klaim lolos
 1. `npx tsc --noEmit`
 2. `npm test` (Vitest)
 3. `npm run build`
-4. Pemeriksa standar `scripts/nini-check` (dibuat di Tugas 12; belum ada sampai itu). Sampai skrip ada, jalankan daftar periksa manual di `guides/test.md`. Jangan pernah menyatakan pemeriksa lolos bila skripnya tidak ada atau tidak dijalankan.
+4. Pemeriksa standar: `scripts/nini-check [--json] [folder]` (dari repo `niniworks-standards`; hanya butuh bash dan grep, tanpa jaringan). Wajib keluar 0 sebelum menyatakan selesai; tempel hasilnya. Pelanggaran diperbaiki; pengecualian hanya dengan komentar `nini-ignore: alasan` yang tetap dilaporkan. Peringatan versi lama (`standar-lama`) disampaikan ke pemilik. Rincian di `guides/test.md`. Jangan pernah menyatakan pemeriksa lolos bila skripnya tidak dijalankan.
 5. Cek keamanan (`guides/keamanan.md`).
 6. Cek tampilan 320 sampai 2560px dan HP mendatar, di gaya `pro` dan `fun`, tanpa scroll horizontal.
 

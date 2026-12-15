@@ -9,7 +9,7 @@ Tulis ke pemilik satu blok pendek: peran yang dipanggil, tugas tiap peran, uruta
 | 1 | nini | Desain dan rencana disetujui | Pemilik setuju |
 | 2 | nini-backend | Skema, izin, auth, email, test | Test backend hijau |
 | 3 | nini-ui | Layar dari komponen standar, test | Tanpa warna atau input buatan sendiri |
-| 4 | nini-qa | Hasil `tsc`, `npm test`, `npm run build`, pemeriksa atau daftar periksa manual, cek keamanan | Semua lolos |
+| 4 | nini-qa | Hasil `tsc`, `npm test`, `npm run build`, pemeriksa `scripts/nini-check` (keluar 0), cek keamanan | Semua lolos |
 | 5 | nini-deploy | Deploy, `/api/health` | Pemilik mengizinkan di pesan sekarang |
 | setelahnya | nini-server | Pantau, cadangan | Sesuai kebutuhan |
 
