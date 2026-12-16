@@ -287,14 +287,45 @@ scan_destructive() {
   return "$found"
 }
 
-# Folder keluaran migrasi dari drizzle.config.* (bawaan drizzle). Menolak jalur absolut atau keluar repo.
+# Buang komentar JavaScript tanpa merusak string (mis. "postgres://..."), lalu gabungkan baris.
+js_strip_comments() {
+  LC_ALL=C awk '
+  { n = split($0, ch, ""); i = 1
+    while (i <= n) {
+      c = ch[i]; d = ch[i + 1]
+      if (st == "c") { if (c == "*" && d == "/") { st = ""; i += 2; printf " " } else i++; continue }
+      if (st != "") { printf "%s", c; if (c == "\\") { printf "%s", d; i += 2; continue } if (c == st) st = ""; i++; continue }
+      if (c == "/" && d == "/") break
+      if (c == "/" && d == "*") { st = "c"; i += 2; continue }
+      if (c == "\"" || c == "\047" || c == "`") st = c
+      printf "%s", c; i++
+    }
+    if (st != "c" && st != "`") st = ""
+    printf " "
+  }' "$1"
+}
+
+# Folder keluaran migrasi dari drizzle.config.* (bawaan drizzle). Bila kunci out ada tetapi bukan string
+# polos, berhenti dengan pesan jelas (tidak diam-diam memakai bawaan). Menolak jalur absolut atau keluar repo.
 drizzle_out_dir() {
-  local dir="$1" cfg out="drizzle"
+  local dir="$1" cfg out="drizzle" flat keys vals nk nv uniq
+  local key="(^|[^A-Za-z0-9_\$.])out[\"']?[[:space:]]*:"
+  local lit="(\"[^\"\\]*\"|'[^'\\]*'|\`[^\`\$\\]*\`)"
   for cfg in "$dir"/drizzle.config.ts "$dir"/drizzle.config.js "$dir"/drizzle.config.mjs "$dir"/drizzle.config.cjs "$dir"/drizzle.config.json; do
     [ -f "$cfg" ] || continue
-    local m
-    m="$(grep -oE "out[\"']?[[:space:]]*:[[:space:]]*[\"'\`][^\"'\`]+[\"'\`]" "$cfg" | head -1 | sed -E "s/^out[\"']?[[:space:]]*:[[:space:]]*[\"'\`]//; s/[\"'\`]\$//" || true)"
-    [ -z "$m" ] || out="$m"
+    flat="$(js_strip_comments "$cfg")"
+    keys="$(printf '%s\n' "$flat" | grep -oE "$key" || true)"
+    vals="$(printf '%s\n' "$flat" | grep -oE "$key[[:space:]]*$lit[[:space:]]*([,}]|\$)" || true)"
+    nk="$(printf '%s' "$keys" | grep -c . || true)"
+    nv="$(printf '%s' "$vals" | grep -c . || true)"
+    if printf '%s\n' "$flat" | grep -qE '[{,][[:space:]]*out[[:space:]]*[,}]' || [ "$nk" != "$nv" ]; then
+      die "out di $(basename "$cfg") harus berupa string polos (contoh out: \"./drizzle\"), bukan variabel atau ekspresi."
+    fi
+    if [ "$nv" -gt 0 ]; then
+      uniq="$(printf '%s\n' "$vals" | sed -E "s/^[^:]*:[[:space:]]*.//; s/.[[:space:]]*[,}]?\$//" | sort -u)"
+      [ "$(printf '%s\n' "$uniq" | grep -c .)" = "1" ] || die "out di $(basename "$cfg") muncul lebih dari sekali dengan nilai berbeda; harus satu string polos."
+      out="$uniq"
+    fi
     break
   done
   out="${out#./}"; out="${out%/}"
