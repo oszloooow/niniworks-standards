@@ -78,6 +78,7 @@ case "$n" in
       jlist) echo '[{"name":"app","pm2_env":{"status":"online"}}]' ;;
       status|ls) echo "app online" ;;
       *reload*|*startOrReload*)
+        if [ -n "${FAKE_PM2_SIGNAL:-}" ] && [ ! -e "$FAKE_LOG.sig" ]; then : >"$FAKE_LOG.sig"; kill -"$FAKE_PM2_SIGNAL" "$PPID"; fi
         if [ -n "${FAKE_PM2_FAIL:-}" ]; then
           c="$FAKE_LOG.pm2n"; k=$(( $(cat "$c" 2>/dev/null || echo 0) + 1 )); echo "$k" >"$c"
           if [ "$FAKE_PM2_FAIL" = always ] || [ "$k" -le 1 ]; then exit 1; fi
@@ -108,7 +109,7 @@ setup() {
   chmod 600 "$T/app/shared/.env"
   ln -s "releases/$REL0" "$T/app/current"
   : >"$T/calls.log"
-  unset FAKE_BRANCH FAKE_DIRTY FAKE_CURL FAKE_PGDUMP_FAIL FAKE_MIGRATE_RC FAKE_PM2_FAIL FAKE_PGRESTORE_FAIL FAKE_HOLD NINI_BACKUP_HOOK HEALTH_URL
+  unset FAKE_PM2_SIGNAL FAKE_BRANCH FAKE_DIRTY FAKE_CURL FAKE_PGDUMP_FAIL FAKE_MIGRATE_RC FAKE_PM2_FAIL FAKE_PGRESTORE_FAIL FAKE_HOLD NINI_BACKUP_HOOK HEALTH_URL
   IN=""
 }
 run() {
@@ -839,5 +840,51 @@ assert "nginx: halaman auth tetap memakai auth_zone dan juga action_zone" bash -
 assert "cloudflare: aturan POST di luar /api/" grep -qF 'not starts_with(http.request.uri.path, "/api/")' "$CF"
 assert "cloudflare: POST multipart atau ber-header next-action di /api/ juga dihitung" bash -c "grep -F 'action-per-ip' -A4 '$CF' | grep -F 'multipart/form-data' | grep -qF '\"next-action\"'"
 assert "cloudflare dan nginx menyebut alasan angka batas server action" bash -c "grep -qi 'simpan' '$CF' && grep -qi 'simpan' '$NZ'"
+
+# ---------- 16. minor tertunda Task 13: sinyal setelah swap, kunci, penanda rollback, glob audit ----------
+for sig in HUP TERM INT; do
+  setup; export FAKE_PM2_SIGNAL=$sig; IN="$YD"; dep --yes; unset FAKE_PM2_SIGNAL
+  assert "sinyal $sig setelah swap: rollback ke rilis lama, keluar bukan 0" bash -c "[ $RC -ne 0 ] && [ \"\$(readlink '$T/app/current')\" = 'releases/$REL0' ]"
+  assert "sinyal $sig setelah swap: rilis baru ditandai .failed, .last-good tidak diubah" bash -c "ls '$T/app/releases'/*/.failed && [ ! -e '$T/app/shared/.last-good' ]"
+  assert "sinyal $sig setelah swap: health rilis lama dicek ulang dan kunci dilepas" bash -c "[ \$(grep -c '^curl' '$T/calls.log') -ge 1 ] && [ ! -e '$T/app/shared/.nini.lock' ]"
+done
+setup; export FAKE_PM2_SIGNAL=HUP; IN="$YD"; dep --yes; unset FAKE_PM2_SIGNAL
+assert "sinyal HUP: catatan pemulihan ada di shared/deploy-recover.log" bash -c "grep -qi 'rollback' '$T/app/shared/deploy-recover.log'"
+setup; rm "$T/app/current"; rm -rf "$T/app/releases/$REL0"; export FAKE_PM2_SIGNAL=TERM; IN="$YD"; dep --yes; unset FAKE_PM2_SIGNAL
+assert "sinyal setelah swap pada deploy pertama: pm2 stop dan current dilepas" bash -c "[ $RC -ne 0 ] && grep -q '^pm2 stop' '$T/calls.log' && [ ! -e '$T/app/current' ]"
+setup; touch "$T/hold"
+( cd "$T" && printf '%s' "$YD" | env PATH="$T/bin:$PATH" HOME="$T/home" FAKE_LOG="$T/calls.log" FAKE_SRC="$T/src" FAKE_HOLD="$T/hold" FAKE_PGPASS_LINE="$PGPASS_LINE" HEALTH_RETRIES=2 HEALTH_DELAY=0 bash "$D/deploy.sh" "$T/app" --source "$T/src" --yes ) >"$T/outA" 2>&1 &
+APID=$!
+for _ in $(seq 1 50); do grep -q '^npm run build' "$T/calls.log" 2>/dev/null && break; /bin/sleep 0.1; done
+DPID="$(cat "$T/app/shared/.nini.lock/pid" 2>/dev/null || true)"
+[ -n "$DPID" ] && kill -TERM "$DPID" 2>/dev/null; rm -f "$T/hold"; wait "$APID"; ARC=$?
+assert "sinyal sebelum swap (saat build): current tetap, keluar bukan 0, kunci dilepas" bash -c "[ -n '$DPID' ] && [ $ARC -ne 0 ] && [ \"\$(readlink '$T/app/current')\" = 'releases/$REL0' ] && [ ! -e '$T/app/shared/.nini.lock' ] && ! grep -q '^pm2' '$T/calls.log'"
+# kunci: release_lock hanya menghapus kunci miliknya sendiri
+setup; L="$T/app/shared/.nini.lock"
+bash -c ". '$S/common.sh'; acquire_lock '$L'; echo 424242 >'$L/pid'; release_lock" >/dev/null 2>&1
+assert "release_lock tidak menghapus kunci yang sudah diambil alih proses lain" bash -c "[ -d '$L' ] && [ \"\$(cat '$L/pid')\" = 424242 ]"
+rm -rf "$L"; bash -c ". '$S/common.sh'; acquire_lock '$L'; release_lock" >/dev/null 2>&1
+assert "release_lock menghapus kunci milik sendiri" test ! -e "$L"
+# rollback: tujuan yang gagal ditandai, rilis yang ditinggalkan tidak dipilih otomatis lagi
+setup; mkrel 20240202000000-new; ln -sfn releases/20240202000000-new "$T/app/current"; echo 20240202000000-new >"$T/app/shared/.last-good"; mkrel 20230101000000-older
+export FAKE_CURL=fail; IN="rollback
+"; run bash "$D/rollback.sh" "$T/app" --to "$REL0" --yes; unset FAKE_CURL
+assert "rollback health gagal: tujuan ditandai .failed" bash -c "[ $RC -eq 1 ] && [ -e '$T/app/releases/$REL0/.failed' ]"
+IN="rollback
+"; run bash "$D/rollback.sh" "$T/app" --yes
+assert "rollback berikutnya tidak kembali ke rilis yang ditinggalkan (last-good) melainkan rilis sehat lebih lama" bash -c "[ $RC -eq 0 ] && [ \"\$(readlink '$T/app/current')\" = 'releases/20230101000000-older' ]"
+IN="rollback
+"; run bash "$D/rollback.sh" "$T/app" --to 20240202000000-new --yes
+assert "rollback --to eksplisit ke rilis yang ditinggalkan tetap boleh dan penandanya dihapus" bash -c "[ $RC -eq 0 ] && [ \"\$(readlink '$T/app/current')\" = 'releases/20240202000000-new' ] && [ ! -e '$T/app/releases/20240202000000-new/.rolled-back' ]"
+setup; mkrel 20240202000000-new; ln -sfn releases/20240202000000-new "$T/app/current"; export FAKE_PM2_FAIL=always; IN="rollback
+"; run bash "$D/rollback.sh" "$T/app" --yes; unset FAKE_PM2_FAIL
+assert "rollback pm2 gagal: tujuan ditandai .failed" bash -c "[ $RC -eq 1 ] && [ -e '$T/app/releases/$REL0/.failed' ]"
+setup; mkrel 20240202000000-new; ln -sfn releases/20240202000000-new "$T/app/current"; export FAKE_PM2_SIGNAL=HUP; IN="rollback
+"; run bash "$D/rollback.sh" "$T/app" --yes; unset FAKE_PM2_SIGNAL
+assert "rollback: sinyal setelah swap tetap memeriksa health dan mencatat hasilnya" bash -c "[ $RC -ne 0 ] && [ \"\$(cat '$T/app/shared/.last-good' 2>/dev/null)\" = '$REL0' ] && [ ! -e '$T/app/shared/.nini.lock' ]"
+# audit: semua sertifikat situs diperiksa, glob sekali (nama berspasi utuh)
+setup; mkdir -p "$T/certs"; : >"$T/certs/a-origin-pull-ca.pem"; : >"$T/certs/site one.pem"; : >"$T/certs/site2.pem"; AUD AUDIT_CERT= AUDIT_CERT_GLOBS="$T/certs/*.pem $T/nothing/*.pem"
+assert "server-audit: semua sertifikat situs diperiksa, nama berspasi utuh" bash -c "grep -q 'openssl .*site one.pem' '$T/calls.log' && grep -q 'openssl .*site2.pem' '$T/calls.log' && ! grep -q 'openssl .*origin-pull' '$T/calls.log' && ! grep -q 'nothing' '$T/calls.log'"
+assert "server-audit: tiap sertifikat disebut jalurnya" bash -c "grep -q 'site one.pem' '$T/out' && grep -q 'site2.pem' '$T/out'"
 
 echo; [ "$FAILS" -eq 0 ] && echo "SKRIP: SEMUA LULUS" || { echo "SKRIP: $FAILS GAGAL"; exit 1; }
