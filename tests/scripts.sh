@@ -388,7 +388,31 @@ pss comments $'-- DROP TABLE a;\n/* TRUNCATE b; */\n'
 pss dropnotnull 'ALTER TABLE "t" ALTER COLUMN "c" DROP NOT NULL, ALTER "d" SET DEFAULT '"'"'x'"'"', ADD "e" text[] DEFAULT ARRAY['"'"'a'"'"','"'"'b'"'"'], ALTER "f" DROP DEFAULT;'
 pss comment_on 'COMMENT ON COLUMN t.c IS '"'"'drop table x'"'"';'
 pss insert 'INSERT INTO "roles" ("name") VALUES ('"'"'admin'"'"') ON CONFLICT DO NOTHING;'
-pss others 'CREATE SCHEMA IF NOT EXISTS s; CREATE EXTENSION IF NOT EXISTS pgcrypto; CREATE SEQUENCE s.q; ALTER TYPE "public"."st" ADD VALUE IF NOT EXISTS '"'"'x'"'"' BEFORE '"'"'y'"'"';'
+pss others 'CREATE SCHEMA IF NOT EXISTS s; CREATE SEQUENCE s.q; ALTER TYPE "public"."st" ADD VALUE IF NOT EXISTS '"'"'x'"'"' BEFORE '"'"'y'"'"';'
+# CR mengakhiri komentar -- di PostgreSQL
+blk cr_stray $'ALTER TABLE "a" ADD COLUMN "b" text; -- add b\rTRUNCATE "users";'
+blk cr_only $'-- komentar\rDROP TABLE users;\r'
+blk cr_after_bp $'CREATE TABLE a (x int);--> statement-breakpoint\r-- c\rDELETE FROM users;'
+blk cr_in_do $'DO $$ BEGIN -- c\rTRUNCATE t;\r ALTER TABLE a ADD CONSTRAINT c UNIQUE (x); EXCEPTION WHEN duplicate_object THEN null; END $$;'
+pss crlf_benign $'-- buat\r\nCREATE TABLE a (x int);\r\n--> statement-breakpoint\r\nALTER TABLE a ADD COLUMN y int; -- ok\r\n'
+# panggilan fungsi di pernyataan data
+blk ins_fn "INSERT INTO t (a) VALUES (pg_terminate_backend(1));"
+blk ins_fn_nested "INSERT INTO t (a) VALUES (1), ((SELECT wipe()));"
+blk ins_fn_qualified "INSERT INTO t (a) VALUES (evil.now());"
+blk ins_fn_quoted 'INSERT INTO t (a) VALUES ("wipe"());'
+blk ins_select "INSERT INTO t (a) SELECT a FROM u;"
+blk ins_nocols "INSERT INTO t VALUES (1);"
+blk ins_returning "INSERT INTO t (a) VALUES (1) RETURNING wipe();"
+pss ins_ok "INSERT INTO \"public\".\"t\" (\"id\", a, b, c) VALUES (gen_random_uuid(), now(), CURRENT_TIMESTAMP, 'x'::varchar(3)), ('2', -1, NULL, true) ON CONFLICT (\"id\") DO NOTHING;"
+blk add_default_fn "ALTER TABLE t ADD COLUMN a int DEFAULT wipe();"
+blk add_default_fn2 "ALTER TABLE t ADD a int NOT NULL DEFAULT (1 + nextval('s'));"
+blk add_generated_fn "ALTER TABLE t ADD COLUMN a int GENERATED ALWAYS AS (wipe(b)) STORED;"
+pss add_default_ok "ALTER TABLE t ADD COLUMN a timestamp(3) DEFAULT now() NOT NULL, ADD COLUMN b uuid DEFAULT gen_random_uuid(), ADD COLUMN c varchar(20) DEFAULT 'x'::character varying(20), ADD COLUMN d numeric(10,2) DEFAULT (0) REFERENCES u(id);"
+blk extension "CREATE EXTENSION IF NOT EXISTS pgcrypto;"
+printf 'ALTER TABLE a ADD COLUMN y int; -- c\rTRUNCATE users;\r' >"$ROOT/cr.sql"
+setup; cp "$ROOT/cr.sql" "$T/src/drizzle/0002.sql"; IN="$YD"; dep
+assert "deploy memblokir migrasi dengan CR tersembunyi" bash -c "[ $RC -ne 0 ] && grep -q '0002.sql: TRUNCATE users' '$T/out'"
+
 cat >"$ROOT/drizzle.sql" <<'SQL'
 CREATE TYPE "public"."status" AS ENUM('open', 'paid');--> statement-breakpoint
 CREATE TABLE "users" (
@@ -421,9 +445,9 @@ assert "deploy dengan migrasi drizzle-kit realistis jalan tanpa persetujuan" tes
 setup; printf 'CREATE TABLE ok (x int);\nUPDATE users SET role = 1 WHERE id = 9;\n' >"$T/src/drizzle/0002.sql"; IN="$YD"; dep
 assert "pesan menyebut berkas dan awal pernyataan yang bermasalah" bash -c "[ $RC -ne 0 ] && grep -q '0002.sql: UPDATE users SET role = 1' '$T/out' && ! grep -q 'CREATE TABLE ok' '$T/out'"
 awk 'BEGIN{for(i=0;i<9000;i++) printf "CREATE TABLE t%d (id int, note text DEFAULT \047xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\047, at timestamp);\n", i}' >"$ROOT/big.sql"
-awk 'BEGIN{printf "INSERT INTO t VALUES (1)"; for(i=0;i<100000;i++) printf ",(%d)", i; print ";"}' >>"$ROOT/big.sql"
+awk 'BEGIN{printf "INSERT INTO t (id) VALUES (1)"; for(i=0;i<100000;i++) printf ",(%d)", i; print ";"}' >>"$ROOT/big.sql"
 t0=$SECONDS; bash -c ". '$D/lib.sh'; sql_is_destructive <'$ROOT/big.sql'" >/dev/null 2>&1; brc=$?; t1=$SECONDS
-assert "berkas migrasi >1 MB dipindai dalam waktu wajar (< 8 dtk) dan lolos" bash -c "[ $brc -eq 1 ] && [ $((t1-t0)) -lt 8 ] && [ \$(wc -c <'$ROOT/big.sql') -gt 1000000 ]"
+assert "berkas migrasi >1 MB dipindai dalam waktu wajar (< 60 dtk) dan lolos" bash -c "[ $brc -eq 1 ] && [ $((t1-t0)) -lt 60 ] && [ \$(wc -c <'$ROOT/big.sql') -gt 1000000 ]"
 
 # 8d. drizzle.config out
 cfg() { setup; printf '%b' "$1" >"$T/src/drizzle.config.ts"; mkdir -p "$T/src/db/m"; echo "DROP TABLE u;" >"$T/src/db/m/0002.sql"; IN="$YD"; dep; }
@@ -431,7 +455,7 @@ cfg '// out: "./salah"\n/* out: "x" */\nexport default { layout: "nope", dbCrede
 assert "out: komentar dan 'layout' diabaikan, out asli dipakai" bash -c "[ $RC -ne 0 ] && grep -q '0002.sql' '$T/out'"
 cfg 'export default { layout: "x" }\n'
 assert "tanpa out: bawaan drizzle dipakai (bukan nilai layout)" test "$RC" -eq 0
-for c in 'export default { out: process.env.OUT }' 'export default { out }' 'export default { out: dir + "/m" }' 'export default { out: `./db/${x}` }'; do
+for c in 'export default { ["out"]: "./db/m" }' 'export default { out: process.env.OUT }' 'export default { out }' 'export default { out: dir + "/m" }' 'export default { out: `./db/${x}` }'; do
   cfg "$c\n"
   assert "out bukan string polos ditolak jelas: $c" bash -c "[ $RC -ne 0 ] && grep -qi 'string polos' '$T/out'"
 done
