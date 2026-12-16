@@ -279,5 +279,48 @@ run "$T/m2"; expect "tag <html> multibaris dengan data-gaya lolos" 0 "LOLOS"
 printf 'const m = "/api/*"; // lalu\nexport default function L({ children }) { return <html lang="id"><body>{children}</body></html>; } // data-gaya\n' > "$T/m2/src/app/layout.tsx"
 run "$T/m2"; expect "string /* tidak menelan sisa berkas; komentar akhir baris diabaikan" 1 "[data-gaya]"
 
+# ---- minor tertunda (Task 12) ----
+mkdir -p "$T/m3"; cp -R "$FX/clean/." "$T/m3/"
+# kutip ter-escape dan token terpecah dua string
+printf 'export const e = "/x?token=\\"ESCSECRET111\\"";\nexport const s = "/x?token=" + "SPLITSECRET222";\nexport const t = `/x?api_key=` + `TPLSECRET333`;\nexport const u = "/x?token=\x27QSECRET444\x27";\n' > "$T/m3/src/app/q.ts"
+run "$T/m3"; expect "query-token kutip ter-escape dan terpecah ditemukan" 1 "[query-token]"
+for s in ESCSECRET111 SPLITSECRET222 TPLSECRET333 QSECRET444; do has "$s" && bad "nilai $s disamarkan (teks)" || ok "nilai $s disamarkan (teks)"; done
+run --json "$T/m3"
+for s in ESCSECRET111 SPLITSECRET222 TPLSECRET333 QSECRET444; do has "$s" && bad "nilai $s disamarkan (json)" || ok "nilai $s disamarkan (json)"; done
+run "$T/m3"; has "bukan di ?token=." && ok "pesan tetap ?token=. (tidak disamarkan)" || bad "pesan tetap ?token=. (tidak disamarkan)"
+printf 'export const v = (t: string) => "/x?token=" + t;\n' > "$T/m3/src/app/q.ts"
+run "$T/m3"; has '"/x?token=" + t' && ok "variabel setelah + tidak disamarkan" || bad "variabel setelah + tidak disamarkan"
+rm "$T/m3/src/app/q.ts"
+# symlink di dalam root dicantumkan
+mkdir -p "$T/m3out"; printf '<button>x</button>\n' > "$T/m3out/b.tsx"
+ln -s "$T/m3out" "$T/m3/src/app/tautan"; ln -s "$T/m3out/b.tsx" "$T/m3/src/app/b.tsx"
+run "$T/m3"; expect "symlink di dalam root dicantumkan di Dilewati" 0 "Dilewati" "src/app/tautan" "src/app/b.tsx" "symlink"
+run --json "$T/m3"; has '"file":"src/app/tautan"' && ok "json skipped memuat symlink" || bad "json skipped memuat symlink"
+rm "$T/m3/src/app/tautan" "$T/m3/src/app/b.tsx"
+# data-gaya utuh, bukan substring
+L="$T/m3/src/app/layout.tsx"
+printf 'export default function L({ children }) { return <html lang="id" data-gayanya="pro"><body>{children}</body></html>; }\n' > "$L"
+run "$T/m3"; expect "data-gayanya bukan data-gaya" 1 "[data-gaya]"
+printf 'export default function L({ children }) { return <html lang="id" xdata-gaya="pro"><body>{children}</body></html>; }\n' > "$L"
+run "$T/m3"; expect "xdata-gaya bukan data-gaya" 1 "[data-gaya]"
+printf 'export const X = () => <htmlfoo data-gaya="pro" />;\nexport default function L({ children }) { return <html lang="id"><body>{children}</body></html>; }\n' > "$L"
+run "$T/m3"; expect "<htmlfoo> bukan <html>" 1 "[data-gaya]"
+printf 'export default function L({ children }) { return <htmlfoo data-gaya="pro">{children}</htmlfoo>; }\n' > "$L"
+run "$T/m3"; expect "hanya <htmlfoo>: tidak ada <html>" 1 "[data-gaya]" "Tidak ada layout"
+printf 'export default function L({ children }) { return <html data-gaya={gaya} lang="id"><body>{children}</body></html>; }\n' > "$L"
+run "$T/m3"; expect "data-gaya={..} tetap lolos" 0 "LOLOS"
+cp "$FX/clean/src/app/layout.tsx" "$L"
+# byte NUL
+printf 'export const b = <button>x</button>;\000\nexport const c = "/x?token=NULSECRET555";\n' > "$T/m3/src/app/n.tsx"
+"$CHECK" --json "$T/m3" > "$T/m3.json" 2>"$T/m3.err"; RC=$?
+[ $RC -eq 1 ] && valid_json "$T/m3.json" && ok "NUL: json tetap valid" || bad "NUL: json tetap valid (exit $RC)"
+grep -q '"line":1,"rule":"raw-button"' "$T/m3.json" && grep -q '"line":2,"rule":"query-token"' "$T/m3.json" && ok "NUL: temuan dengan nomor baris" || bad "NUL: temuan dengan nomor baris"
+grep -q NULSECRET555 "$T/m3.json" && bad "NUL: nilai token disamarkan" || ok "NUL: nilai token disamarkan"
+[ -s "$T/m3.err" ] && bad "NUL: tanpa galat di stderr ($(head -c 200 "$T/m3.err"))" || ok "NUL: tanpa galat di stderr"
+rm "$T/m3/src/app/n.tsx"
+printf 'teks\000\nAKIA%s\n' "ABCDEFGHIJKLMNOP" > "$T/m3/catatan.txt"
+run "$T/m3"; expect "NUL tidak menyembunyikan rahasia" 1 "[secret-token]" "catatan.txt:2"
+rm -r "$T/m3" "$T/m3out"
+
 echo
 if [ "$FAILS" -eq 0 ]; then echo "SEMUA LOLOS"; else echo "$FAILS GAGAL"; exit 1; fi
