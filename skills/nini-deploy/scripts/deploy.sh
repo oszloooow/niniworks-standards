@@ -94,9 +94,12 @@ analyze_release() {
   [ -L "$APP/current" ] && PREV="$(readlink "$APP/current")"
   PREV_DIR=""
   [ -n "$PREV" ] && PREV_DIR="$(cd "$APP" && cd "$PREV" 2>/dev/null && pwd -P || true)"
-  if scan_destructive "$SCAN" "$PREV_DIR" "$OUTDIR"; then
-    [ "$APPROVE_DESTRUCTIVE" -eq 1 ] || die "ada migrasi BARU yang menghapus data atau mengubah bentuk data (DROP, TRUNCATE, DELETE tanpa WHERE, ALTER TYPE, RENAME), atau tidak bisa dipindai dengan yakin. Butuh persetujuan terpisah dari pemilik, lalu tambah --approve-destructive-migration."
-    warn "migrasi yang menghapus data disetujui lewat --approve-destructive-migration."
+  local report
+  if report="$(scan_destructive "$SCAN" "$PREV_DIR" "$OUTDIR")"; then
+    say "Pernyataan migrasi baru yang bukan bentuk aditif yang dikenal:"
+    say "$report"
+    [ "$APPROVE_DESTRUCTIVE" -eq 1 ] || die "migrasi di atas bisa menghapus atau mengubah data (atau tidak bisa dipastikan aman). Butuh persetujuan terpisah dari pemilik setelah membacanya, lalu tambah --approve-destructive-migration."
+    warn "migrasi di atas disetujui lewat --approve-destructive-migration."
   fi
 }
 PREV="" PREV_DIR=""

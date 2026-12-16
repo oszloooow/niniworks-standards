@@ -94,78 +94,197 @@ pick_rollback_target() {
   return 1
 }
 
-# Normalisasi SQL: satu aliran untuk seluruh berkas. Komentar (-- dan /* */ bersarang) menjadi satu spasi,
-# isi string '...' (dengan '' sebagai escape) dan "..." dikosongkan, badan dollar-quoted disalin apa adanya
-# (dianggap kode, karena DO $$ ... $$ menjalankan SQL), baris baru menjadi spasi. Bila string atau komentar
-# tidak tertutup, mencetak penanda __TAK_TERTUTUP__ (pemanggil menganggapnya merusak).
-sql_normalize() {
-  awk '
-  BEGIN { st = 0; out = "" }
-  {
-    n = length($0); i = 1
+# Pemindai migrasi, DAFTAR IZIN (fail closed): hanya bentuk aditif yang dikenal yang lolos tanpa persetujuan.
+# Semua yang lain (termasuk yang tidak bisa dipahami) butuh --approve-destructive-migration.
+# Berkas dipecah dulu di penanda "--> statement-breakpoint" (persis seperti drizzle-kit), lalu tiap potongan
+# di-tokenisasi: komentar dibuang, isi string dan nama berkutip diganti penanda, dollar-quote dikenali.
+sql_scan() {
+  LC_ALL=C awk '
+  function isid(c) { return c ~ /[A-Za-z_]/ || c > "\177" }
+  function isidc(c) { return c ~ /[A-Za-z0-9_$]/ || c > "\177" }
+  function tok(v) { T[++nt] = v }
+  function snip(s) {
+    if (sl >= 60) return
+    if (s ~ /^[ \t\r\f]+$/) { if (sl == 0 || last == " ") return; s = " " }
+    last = substr(s, length(s), 1); buf = buf s; sl += length(s)
+  }
+  function at(i, s,   k, m) { m = length(s); for (k = 1; k <= m; k++) if (ch[i + k - 1] != substr(s, k, 1)) return 0; return 1 }
+  function dtag(i,   j, s) {
+    j = i + 1
+    if (ch[j] == "$") return "$$"
+    if (!isid(ch[j])) return ""
+    s = "$"
+    while (j <= n && (isid(ch[j]) || ch[j] ~ /[0-9]/)) { s = s ch[j]; j++ }
+    return ch[j] == "$" ? s "$" : ""
+  }
+  function word(k) { return k <= nt && (T[k] == "\"" || T[k] ~ /^[A-Z_]/ || T[k] > "\177") }
+  function name(k) { if (!word(k)) return 0; k++; while (T[k] == "." && word(k + 1)) k += 2; return k }
+  function close_at(k,   d) {
+    if (T[k] != "(") return 0
+    d = 0
+    for (; k <= nt; k++) { if (T[k] == "(") d++; else if (T[k] == ")") { d--; if (d == 0) return k } }
+    return 0
+  }
+  function action(s, f, only_constraint) {
+    if (only_constraint) return T[s] == "ADD" && T[s + 1] == "CONSTRAINT" && f > s + 1
+    if (T[s] == "ADD") return f > s
+    if (T[s] != "ALTER") return 0
+    s++; if (T[s] == "COLUMN") s++
+    if (!word(s)) return 0
+    s++
+    if (T[s] == "SET" && T[s + 1] == "DEFAULT") return f > s + 1
+    if (T[s] == "DROP" && T[s + 1] == "DEFAULT") return f == s + 1
+    if (T[s] == "DROP" && T[s + 1] == "NOT" && T[s + 2] == "NULL") return f == s + 2
+    return 0
+  }
+  function alter_table(k, e, only_constraint,   s, d, count) {
+    if (T[k] != "ALTER" || T[k + 1] != "TABLE") return 0
+    k += 2
+    if (T[k] == "IF" && T[k + 1] == "EXISTS") k += 2
+    if (T[k] == "ONLY") k++
+    k = name(k); if (!k) return 0
+    if (T[k] == "*") k++
+    if (k > e) return 0
+    s = k; d = 0; count = 0
+    for (; k <= e; k++) {
+      if (T[k] == "(" || T[k] == "[") d++
+      else if (T[k] == ")" || T[k] == "]") { d--; if (d < 0) return 0 }
+      else if (T[k] == "," && d == 0) { if (!action(s, k - 1, only_constraint)) return 0; s = k + 1; count++ }
+    }
+    if (d != 0 || !action(s, e, only_constraint)) return 0
+    if (only_constraint && count > 0) return 0
+    return 1
+  }
+  function do_block(   k) {
+    if (T[2] != "{" || T[3] != "BEGIN") return 0
+    for (k = 4; k <= nt && T[k] != ";"; k++) ;
+    if (k > nt || !alter_table(4, k - 1, 1)) return 0
+    if (!(T[k+1] == "EXCEPTION" && T[k+2] == "WHEN" && T[k+3] == "DUPLICATE_OBJECT" && T[k+4] == "THEN" && T[k+5] == "NULL" && T[k+6] == ";" && T[k+7] == "END")) return 0
+    k += 8
+    if (T[k] == ";") k++
+    if (T[k] != "}") return 0
+    k++
+    if (T[k] == "LANGUAGE" && T[k+1] == "PLPGSQL") k += 2
+    return k > nt
+  }
+  function create(   k) {
+    k = 2
+    if ((T[k] == "TEMP" || T[k] == "TEMPORARY" || T[k] == "UNLOGGED") && T[k+1] == "TABLE") k++
+    if (T[k] == "TABLE") {
+      k++
+      if (T[k] == "IF" && T[k+1] == "NOT" && T[k+2] == "EXISTS") k += 3
+      k = name(k); if (!k) return 0
+      k = close_at(k); if (!k) return 0
+      k++
+      if (T[k] == "PARTITION" && T[k+1] == "BY") { k = close_at(k + 3); if (!k) return 0; k++ }
+      if (T[k] == "WITH") { k = close_at(k + 1); if (!k) return 0; k++ }
+      return k > nt
+    }
+    if (T[2] == "INDEX" || (T[2] == "UNIQUE" && T[3] == "INDEX")) return 1
+    return T[2] == "TYPE" || T[2] == "SEQUENCE" || T[2] == "SCHEMA" || T[2] == "EXTENSION"
+  }
+  function safe(   k) {
+    if (bad) return 0
+    if (T[1] == "CREATE") return create()
+    if (T[1] == "ALTER" && T[2] == "TABLE") return alter_table(1, nt, 0)
+    if (T[1] == "ALTER" && T[2] == "TYPE") { k = name(3); return k && T[k] == "ADD" && T[k+1] == "VALUE" }
+    if (T[1] == "COMMENT" && T[2] == "ON") return 1
+    if (T[1] == "INSERT" && T[2] == "INTO") {
+      for (k = 3; k <= nt; k++) if (T[k] == "DELETE" || T[k] == "UPDATE" || T[k] == "TRUNCATE" || T[k] == "DROP" || T[k] == "ALTER") return 0
+      return 1
+    }
+    if (T[1] == "DO") return do_block()
+    return 0
+  }
+  function report(s) { found = 1; print s }
+  function end_stmt() {
+    if (nt > 0 && !safe()) { sub(/ +$/, "", buf); report(buf) }
+    split("", T); nt = 0; bad = 0; buf = ""; sl = 0; last = ""
+  }
+  function end_chunk() {
+    if (st != 0 || indo) { report("(string, komentar, atau blok tidak tertutup) " buf); bad = 1; split("", T); nt = 0 }
+    st = 0; indo = 0
+    end_stmt()
+  }
+  function lex(text,   i, start, c, d, t, j, w, incomment) {
+    n = split(text, ch, "")
+    i = 1
     while (i <= n) {
-      c = substr($0, i, 1); c2 = substr($0, i, 2)
+      start = i; c = ch[i]; d = ch[i + 1]; incomment = 0
       if (st == 0) {
-        if (c2 == "--") { break }
-        else if (c2 == "/*") { st = 2; depth = 1; i += 2; out = out " "; continue }
-        else if (c == "\047") { st = 1; out = out c; i++; continue }
-        else if (c == "\"") { st = 4; out = out c; i++; continue }
+        if (indo && c == "$" && at(i, dotag)) { tok("}"); indo = 0; i += length(dotag) }
+        else if (c == "-" && d == "-") { if (indo && index(substr(text, i), dotag)) bad = 1; break }
+        else if (c == "/" && d == "*") { st = 2; depth = 1; i += 2; incomment = 1; snip(" ") }
+        else if (c == " " || c == "\t" || c == "\r" || c == "\f") i++
+        else if (c == "\047") { st = 1; esc = 0; tok("\047"); i++ }
+        else if (c == "\"") { st = 4; tok("\""); i++ }
         else if (c == "$") {
-          rest = substr($0, i)
-          if (match(rest, /^\$[A-Za-z_]*\$/)) { tag = substr(rest, 1, RLENGTH); st = 3; out = out tag; i += RLENGTH; continue }
+          t = dtag(i)
+          if (t == "") { tok("$"); i++ }
+          else if (nt == 1 && T[1] == "DO" && !indo) { indo = 1; dotag = t; tok("{"); i += length(t) }
+          else { st = 3; tag = t; tok("$$"); i += length(t) }
         }
-        out = out c; i++
-      } else if (st == 1) {
-        if (c == "\047") { if (substr($0, i + 1, 1) == "\047") { i += 2; continue } st = 0; out = out c }
-        i++
-      } else if (st == 4) {
-        if (c == "\"") { if (substr($0, i + 1, 1) == "\"") { i += 2; continue } st = 0; out = out c }
-        i++
+        else if (isid(c)) {
+          j = i; while (j <= n && isidc(ch[j])) j++
+          w = toupper(substr(text, i, j - i)); i = j
+          if (w == "E" && ch[i] == "\047") { st = 1; esc = 1; tok("\047"); i++ } else tok(w)
+        }
+        else if (c ~ /[0-9]/) { while (i <= n && ch[i] ~ /[A-Za-z0-9_.]/) i++; tok("N") }
+        else if (c == ";") { if (indo) tok(";"); else { i++; snip(";"); end_stmt(); continue } i++ }
+        else { tok(c); i++ }
       } else if (st == 2) {
-        if (c2 == "/*") { depth++; i += 2 }
-        else if (c2 == "*/") { depth--; i += 2; if (depth == 0) { st = 0 } }
+        incomment = 1
+        if (indo && c == "$" && at(i, dotag)) bad = 1
+        if (c == "/" && d == "*") { depth++; i += 2 }
+        else if (c == "*" && d == "/") { depth--; i += 2; if (depth == 0) st = 0 }
         else i++
       } else if (st == 3) {
-        if (substr($0, i, length(tag)) == tag) { st = 0; out = out tag; i += length(tag) }
-        else { out = out c; i++ }
+        if (c == "$" && at(i, tag)) { st = 0; i += length(tag) } else i++
+      } else {
+        if (indo && c == "$" && at(i, dotag)) bad = 1
+        if (st == 1 && esc && c == "\\") i += 2
+        else if ((st == 1 && c == "\047") || (st == 4 && c == "\"")) { if (d == c) i += 2; else { st = 0; i++ } }
+        else i++
       }
+      if (!incomment && sl < 60) snip(substr(text, start, i - start > 60 ? 60 : i - start))
     }
-    out = out " "
-    if (st == 0) { } 
+    if (sl < 60) snip(" ")
   }
-  END { if (st != 0) print "__TAK_TERTUTUP__"; print out }
+  {
+    if (NR == 1) sub(/^\357\273\277/, "")
+    np = split($0, part, "--> statement-breakpoint")
+    if (np == 0) lex("")
+    for (p = 1; p <= np; p++) { lex(part[p]); if (p < np) end_chunk() }
+  }
+  END { end_chunk(); exit (found ? 3 : 0) }
   '
 }
 
-# 0 (benar) bila isi SQL (stdin) memuat perintah yang menghapus atau mengubah bentuk data.
+# Membaca SQL dari stdin. Keluar 0 (benar) bila butuh persetujuan dan mencetak awal tiap pernyataannya.
 sql_is_destructive() {
-  local norm stmts
-  norm="$(sql_normalize)"
-  case "$norm" in *__TAK_TERTUTUP__*) return 0 ;; esac
-  stmts="$(printf '%s' "$norm" | tr ';' '\n' | tr -s '[:space:]' ' ')"
-  # Pisah per pernyataan; spasi pengaman di tepi supaya kata utuh cocok.
-  if printf '%s\n' "$stmts" | sed 's/^/ /; s/$/ /' | grep -qiE ' DROP +(TABLE|COLUMN|SCHEMA|DATABASE) | TRUNCATE | ALTER +COLUMN .* (SET +DATA +)?TYPE | RENAME +(TO|COLUMN|TABLE) '; then
-    return 0
-  fi
-  if printf '%s\n' "$stmts" | sed 's/^/ /; s/$/ /' | grep -iE ' DELETE +FROM ' | grep -qviE ' WHERE '; then
-    return 0
-  fi
-  return 1
+  local rc=0
+  sql_scan || rc=$?
+  case "$rc" in
+    0) return 1 ;;
+    3) return 0 ;;
+    *) echo "(pemindaian gagal, dianggap perlu persetujuan)"; return 0 ;;
+  esac
 }
 
 # Pindai migrasi baru (belum ada atau berbeda dari rilis sebelumnya) di folder migrasi $3 (bawaan drizzle).
-# Mengembalikan 0 bila ada yang menghapus data atau tidak bisa dipindai dengan yakin.
+# Mencetak "berkas: awal pernyataan" untuk tiap temuan; mengembalikan 0 bila ada temuan.
 scan_destructive() {
-  local newdir="$1" olddir="$2" outdir="${3:-drizzle}" f old
+  local newdir="$1" olddir="$2" outdir="${3:-drizzle}" f old found=1 out line
   for f in "$newdir/$outdir"/*.sql; do
     [ -f "$f" ] || continue
     old="$olddir/$outdir/$(basename "$f")"
     if [ -n "$olddir" ] && [ -f "$old" ] && cmp -s "$f" "$old"; then continue; fi
-    if sql_is_destructive <"$f"; then
-      return 0
+    if out="$(sql_is_destructive <"$f")"; then
+      found=0
+      while IFS= read -r line; do printf '  %s: %s\n' "$(basename "$f")" "$line"; done <<<"$out"
     fi
   done
-  return 1
+  return "$found"
 }
 
 # Folder keluaran migrasi dari drizzle.config.* (bawaan drizzle). Menolak jalur absolut atau keluar repo.
