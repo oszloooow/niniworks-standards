@@ -99,15 +99,19 @@ db_export_env() {
   PG_DESC="host=${PGHOST:-(soket lokal)} port=${PGPORT:-bawaan} db=$PGDATABASE user=${PGUSER:-bawaan}"
 }
 
-# Jalur sebenarnya (ikuti symlink) tanpa realpath, yang tidak ada di semua sistem.
-resolve_path() {
-  local f="$1" t n=0
-  while [ -L "$f" ] && [ "$n" -lt 20 ]; do
+# Folder <app>/shared dari jalur --env-file: telusuri symlink SATU per satu dan berhenti di folder bernama
+# "shared" (jalur logis, tidak mengikuti .env yang menunjuk ke luar aplikasi).
+app_shared_dir() {
+  local f="$1" d t n=0
+  while [ "$n" -lt 20 ]; do
+    d="$(cd "$(dirname "$f")" 2>/dev/null && pwd)" || return 1
+    if [ "$(basename "$d")" = "shared" ]; then printf '%s' "$d"; return 0; fi
+    [ -L "$f" ] || return 1
     t="$(readlink "$f")"
-    case "$t" in /*) f="$t" ;; *) f="$(dirname "$f")/$t" ;; esac
+    case "$t" in /*) f="$t" ;; *) f="$d/$t" ;; esac
     n=$((n+1))
   done
-  printf '%s/%s' "$(cd "$(dirname "$f")" && pwd -P)" "$(basename "$f")"
+  return 1
 }
 
 # Kunci bersama deploy, rollback, dan restore: satu folder (mkdir atomik) berisi pid.
