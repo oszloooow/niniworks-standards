@@ -10,6 +10,8 @@ Cadangan lama dihapus hanya setelah yang baru terverifikasi. Salinan di luar ser
 
 Jaminan restore: `pg_restore --single-transaction --exit-on-error --clean --if-exists --no-owner`. Galat pertama membatalkan seluruh transaksi, termasuk DROP dari `--clean`, jadi database tidak tertinggal setengah pulih; skrip keluar bukan nol dan menunjuk snapshot `pre-restore-*.dump`. Tidak dijamin: objek di luar dump tetap ada, role dan objek global tidak ikut, dan aplikasi yang masih menulis selama restore dapat tertahan lock atau membuat restore gagal (hentikan dulu bila perlu, dengan izin). Uji restore ke database sementara sebelum mengandalkannya.
 
+`restore.sh` memakai kunci yang sama dengan deploy (`<app>/shared/.nini.lock`); bila `--env-file` tidak berada di `<app>/shared` (misalnya uji restore ke database sementara), tambahkan `--app <app-dir>`.
+
 Query `DATABASE_URL` yang didukung: `host`, `port`, `user`, `dbname`, `password`, `sslmode`; kunci lain ditolak.
 Jadwal harian (cron milik pemilik server, contoh): `17 2 * * * bash /path/backup.sh --env-file ... --dir ... --yes`.
 

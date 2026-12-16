@@ -69,6 +69,7 @@ db_export_env() {
   local oldifs="$IFS" sslmode=""; IFS='&'
   for kv in $query; do
     [ -n "$kv" ] || continue
+    case "$kv" in *=*) ;; *) IFS="$oldifs"; die "kunci query DATABASE_URL tanpa '=': '$kv'" ;; esac
     k="${kv%%=*}"; v="$(urldecode "${kv#*=}")"
     case "$k" in
       host) host="$v" ;;
@@ -83,6 +84,8 @@ db_export_env() {
   IFS="$oldifs"
   [ -z "$sslmode" ] || export PGSSLMODE="$sslmode"
   [ -n "$db" ] || die "nama database tidak ada di DATABASE_URL"
+  # libpq memperlakukan PGDATABASE/-d yang memuat "=" atau "://" sebagai string koneksi.
+  case "$db" in *=*|*://*) die "nama database tidak boleh memuat '=' atau '://'" ;; esac
   [ -n "$host" ] && export PGHOST="$host"
   [ -n "$port" ] && export PGPORT="$port"
   [ -n "$user" ] && export PGUSER="$user"
@@ -123,6 +126,8 @@ file_age() {
   now="$(date +%s)"
   echo $(( now - m ))
 }
+# kill -0 gagal dengan EPERM untuk proses pengguna lain, padahal prosesnya hidup: cek juga lewat ps.
+pid_alive() { kill -0 "$1" 2>/dev/null || ps -p "$1" >/dev/null 2>&1; }
 lock_busy() {
   die "operasi lain sedang berjalan ($1, kunci $2). Tunggu sampai selesai. Hanya bila yakin tidak ada proses itu (cek: ps -p <PID>), hapus kunci dengan: rm -rf '$2'"
 }
@@ -131,13 +136,21 @@ acquire_lock() {
   if ! mkdir "$dir" 2>/dev/null; then
     pid="$(cat "$dir/pid" 2>/dev/null || true)"
     if [ -n "$pid" ]; then
-      kill -0 "$pid" 2>/dev/null && lock_busy "PID $pid" "$dir"
+      if pid_alive "$pid"; then lock_busy "PID $pid" "$dir"; fi
     else
       # Pemilik kunci mungkin baru membuat folder dan belum menulis pid: anggap hidup selama 5 detik pertama.
       [ "$(file_age "$dir")" -lt 5 ] && lock_busy "kunci baru dibuat, pid belum tertulis" "$dir"
     fi
     warn "kunci kedaluwarsa (PID ${pid:-tidak ada} tidak aktif) diambil alih."
-    rm -rf "$dir"
+    # Ambil alih atomik: pindahkan folder lama dulu. Bila yang terpindah ternyata bukan kunci basi tadi
+    # (proses lain sudah mengambil alih di antaranya), kembalikan dan menyerah.
+    if mv "$dir" "$dir.stale.$$" 2>/dev/null; then
+      if [ "$(cat "$dir.stale.$$/pid" 2>/dev/null || true)" != "$pid" ]; then
+        mv "$dir.stale.$$" "$dir" 2>/dev/null || true
+        lock_busy "kunci direbut proses lain" "$dir"
+      fi
+      rm -rf "$dir.stale.$$"
+    fi
     mkdir "$dir" 2>/dev/null || lock_busy "kunci direbut proses lain" "$dir"
   fi
   LOCK_DIR="$dir"
