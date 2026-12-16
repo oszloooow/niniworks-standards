@@ -1,13 +1,16 @@
-// Templat PM2 untuk satu aplikasi Niniworks. Salin ke <app-dir>/ecosystem.config.js lalu ganti
-// APP_NAME dan PORT. Dimuat oleh deploy.sh lewat `pm2 startOrReload ... --update-env`.
+// Templat PM2 untuk satu aplikasi Niniworks. Salin apa adanya ke <app-dir>/ecosystem.config.js; tidak ada
+// yang perlu diganti. Dimuat oleh deploy.sh lewat `pm2 startOrReload ... --update-env`.
+//
+// Satu nama: nama PM2 = nama folder <app-dir> (mis. /srv/apps/nini-kasir -> nini-kasir), sama dengan
+// PM2_APP bawaan deploy.sh dan rollback.sh. Mau nama lain: ganti nama foldernya, bukan berkas ini.
 //
 // Tata letak: <app-dir>/current -> releases/<rilis>, <app-dir>/shared/.env (izin 600).
 // Rahasia ada di shared/.env dan tidak ditulis di berkas ini.
 const fs = require('fs')
 const path = require('path')
 
-const APP_NAME = 'APP_NAME'
 const APP_DIR = __dirname
+const APP_NAME = path.basename(APP_DIR)
 const ENV_FILE = path.join(APP_DIR, 'shared', '.env')
 
 // PORT punya satu sumber: shared/.env (atau process.env). Tidak ada bawaan, supaya PM2, Nginx, dan

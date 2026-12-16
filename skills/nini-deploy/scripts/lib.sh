@@ -26,6 +26,17 @@ swap_link() {
   rm -f "$tmp"
 }
 
+# Satu nama aplikasi: nama folder <app-dir> = nama PM2 = APP_NAME di ecosystem.config.js
+# (templat membacanya dari nama folder). Hanya membaca.
+check_app_name() {
+  local app="$1" name="$2" base lit
+  base="$(basename "$app")"
+  [ -f "$app/ecosystem.config.js" ] || return 0
+  [ "$name" = "$base" ] || die "PM2_APP=$name beda dari nama folder $base. ecosystem.config.js memakai nama folder; hapus PM2_APP atau samakan."
+  lit="$(grep -oE "^const APP_NAME = ['\"][^'\"]*['\"]" "$app/ecosystem.config.js" | sed -E "s/^const APP_NAME = ['\"]//; s/['\"]$//" || true)"
+  [ -z "$lit" ] || [ "$lit" = "$base" ] || die "APP_NAME '$lit' di ecosystem.config.js beda dari nama folder $base. Pakai templat terbaru (APP_NAME dari nama folder)."
+}
+
 pm2_reload() {
   local app="$1" name="$2"
   if [ -f "$app/ecosystem.config.js" ]; then

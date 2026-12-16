@@ -104,7 +104,7 @@ setup() {
   mkdir -p "$T/home" "$T/src/drizzle" "$T/app/shared" "$T/app/releases/$REL0/.next" "$T/app/releases/$REL0/drizzle" "$T/app/backups"
   echo '{"scripts":{"db:migrate":"drizzle-kit migrate"}}' >"$T/src/package.json"
   echo "CREATE TABLE a (id int);" | tee "$T/src/drizzle/0001.sql" >"$T/app/releases/$REL0/drizzle/0001.sql"
-  printf 'DATABASE_URL=postgresql://dbuser:%s@127.0.0.1:5432/app_prod?sslmode=require\nBETTER_AUTH_SECRET=%s-auth\nPORT=3100\n' "$SECRET" "$SECRET" >"$T/app/shared/.env"
+  printf 'DATABASE_URL=postgresql://dbuser:%s@127.0.0.1:5432/app_prod?sslmode=require\nBETTER_AUTH_SECRET=%s-auth\nAPP_URL=https://app.test\nPORT=3100\n' "$SECRET" "$SECRET" >"$T/app/shared/.env"
   chmod 600 "$T/app/shared/.env"
   ln -s "releases/$REL0" "$T/app/current"
   : >"$T/calls.log"
@@ -781,5 +781,33 @@ if command -v nginx >/dev/null 2>&1 && command -v openssl >/dev/null 2>&1; then
 else
   echo "SKIP nginx atau openssl tidak ada: nginx -t dilewati, templat hanya diperiksa lewat grep"
 fi
+
+# ---------- 16. ulasan akhir: env wajib, satu nama aplikasi, batas server action ----------
+for k in APP_URL BETTER_AUTH_SECRET; do
+  setup; sed -i.bak "/^$k=/d" "$T/app/shared/.env"; rm -f "$T/app/shared/.env.bak"; IN="$YD"; dep --yes
+  assert "deploy menolak bila $k tidak ada di shared/.env" bash -c "[ $RC -ne 0 ] && grep -q '$k' '$T/out' && [ \"\$(readlink '$T/app/current')\" = 'releases/$REL0' ] && [ \$(ls '$T/app/releases' | wc -l) -eq 1 ]"
+  setup; sed -i.bak "s/^$k=.*/$k=/" "$T/app/shared/.env"; rm -f "$T/app/shared/.env.bak"; IN="$YD"; dep --yes
+  assert "deploy menolak bila $k kosong" bash -c "[ $RC -ne 0 ] && grep -q '$k' '$T/out'"
+done
+setup; dep --dry-run
+assert "deploy dry-run dengan APP_URL dan BETTER_AUTH_SECRET lolos tanpa membocorkan nilainya" bash -c "[ $RC -eq 0 ] && ! grep -q PLANTED '$T/out'"
+assert_not "ecosystem: APP_NAME tidak ditulis tangan (nama folder aplikasi)" grep -nE "^const APP_NAME = '" "$E"
+assert "ecosystem: APP_NAME = nama folder aplikasi" grep -q 'path.basename(APP_DIR)' "$E"
+if command -v node >/dev/null 2>&1; then
+  setup; cp "$E" "$T/app/ecosystem.config.js"
+  J="$(cd "$T/app" && node -e 'console.log(require("./ecosystem.config.js").apps[0].name)' 2>&1)"
+  assert "ecosystem: nama PM2 = nama folder <app-dir>" test "$J" = "app"
+fi
+setup; cp "$E" "$T/app/ecosystem.config.js"; IN="$YD"; PM2_APP=lain dep --yes
+assert "deploy menolak PM2_APP yang beda dari nama folder bila ecosystem dipakai" bash -c "[ $RC -ne 0 ] && grep -q 'PM2_APP' '$T/out' && [ \"\$(readlink '$T/app/current')\" = 'releases/$REL0' ]"
+setup; printf "const APP_NAME = 'lain'\n" >"$T/app/ecosystem.config.js"; IN="$YD"; dep --yes
+assert "deploy menolak ecosystem dengan APP_NAME tertulis beda dari nama folder" bash -c "[ $RC -ne 0 ] && grep -q 'APP_NAME' '$T/out'"
+assert "zones: kunci batas server action dari map \$http_next_action" grep -q '^map \$http_next_action \$nini_action_key' "$NZ"
+assert "zones: Next-Action kosong tidak dibatasi (kunci kosong)" bash -c "awk '/^map \\\$http_next_action/,/^}/' '$NZ' | grep -qE '\"\"[[:space:]]+\"\";'"
+assert "zones: limit_req_zone action_zone memakai kunci map" grep -qE '^limit_req_zone \$nini_action_key zone=action_zone:10m rate=[0-9]+r/m;' "$NZ"
+assert "nginx: location / dibatasi zona action_zone" bash -c "awk '/location \/ \{/,/\}/' '$N' | grep -q 'limit_req zone=action_zone'"
+assert "nginx: halaman auth tetap memakai auth_zone dan juga action_zone" bash -c "grep -A3 'location ~ \^/(login' '$N' | grep -q 'zone=action_zone'"
+assert "cloudflare: aturan POST ber-header next-action" grep -qF 'http.request.method eq "POST" and any(len(http.request.headers["next-action"][*]) gt 0)' "$CF"
+assert "cloudflare dan nginx menyebut alasan angka batas server action" bash -c "grep -qi 'simpan' '$CF' && grep -qi 'simpan' '$NZ'"
 
 echo; [ "$FAILS" -eq 0 ] && echo "SKRIP: SEMUA LULUS" || { echo "SKRIP: $FAILS GAGAL"; exit 1; }

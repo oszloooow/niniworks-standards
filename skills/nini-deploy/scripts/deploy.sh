@@ -48,6 +48,11 @@ fi
 PORT="$(env_get "$ENVF" PORT)"
 [ -n "$PORT" ] || die "PORT tidak ada di $ENVF. Isi PORT=<angka> (satu sumber untuk PM2, Nginx, dan health check)."
 case "$PORT" in *[!0-9]*) die "PORT di $ENVF harus angka" ;; esac
+# Env yang dibaca kode aplikasi (lihat nini-backend/guides/data.md, "Env aplikasi"). Nilai tidak dicetak.
+for key in APP_URL BETTER_AUTH_SECRET DATABASE_URL; do
+  [ -n "$(env_get "$ENVF" "$key")" ] || die "$key tidak ada atau kosong di $ENVF. Lengkapi dulu (daftar lengkap: nini-backend/guides/data.md)."
+done
+check_app_name "$APP" "$PM2_APP"
 HURL="${HEALTH_URL:-http://127.0.0.1:$PORT/api/health}"
 check_health_url_port "${HEALTH_URL:-}" "$PORT"
 if [ -f "$APP/ecosystem.config.js" ]; then

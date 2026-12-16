@@ -14,7 +14,17 @@ Pelengkap `limit_req` di Nginx untuk jalur auth. Dikerjakan pemilik di dasbor; t
 7. **Deploy**. Uji dari terminal sendiri dengan 15 permintaan cepat ke `/api/auth/...`; setelah ambang terlewati harus muncul 429 atau halaman blok. Jangan menguji dengan password sungguhan.
 8. Catat aturan dan tanggalnya di `~/.config/niniworks/server.md`.
 
-Pasangannya di server: `limit_req_zone` di `nginx-zones.conf` dan `limit_req` di `nginx.conf` (5 per menit, burst 10). Cloudflare menahan sebelum lalu lintas sampai server; Nginx tetap dipasang sebagai lapis kedua bila Cloudflare dilewati.
+## Aturan kedua: server action (`action-per-ip`)
+Next menerima POST server action yang dikirim ke halaman mana pun, jadi aturan jalur di atas bisa dilewati dengan mengirim action login ke `/dashboard`. Buat aturan kedua dengan langkah yang sama:
+- Nama: `action-per-ip`.
+- Expression:
+  `http.request.method eq "POST" and any(len(http.request.headers["next-action"][*]) gt 0)`
+- Characteristics: `IP`.
+- Rate: 60 permintaan per 1 menit (pilih periode terdekat di paket gratis). Angka ini sengaja longgar: server action juga dipakai untuk simpan biasa (transaksi kasir, ubah data, filter dasbor), jadi batas ketat akan memblokir staf yang bekerja normal. Satu kantor kecil di satu IP tetap lega; banjir tebakan tertahan. Jangan turunkan di bawah 30 per menit.
+- Action: `Managed Challenge` (lebih aman untuk pengguna sah di IP bersama) atau `Block` 1 menit.
+- Paket gratis membatasi jumlah aturan; bila hanya ada satu slot, gabungkan kedua ekspresi dengan `or` dan pakai angka 60 per menit (batas 5 per menit di Nginx tetap melindungi halaman auth).
+
+Pasangannya di server: `limit_req_zone` di `nginx-zones.conf` dan `limit_req` di `nginx.conf` (jalur auth 5 per menit, burst 10; server action `action_zone` 60 per menit, burst 30, kunci dari `map $http_next_action`). Cloudflare menahan sebelum lalu lintas sampai server; Nginx tetap dipasang sebagai lapis kedua bila Cloudflare dilewati.
 
 ## Rekomendasi: Authenticated Origin Pulls
 Agar origin hanya melayani Cloudflare: di dasbor, **SSL/TLS** > **Origin Server** > aktifkan **Authenticated Origin Pulls**, unduh CA yang ditunjuk dokumentasi Cloudflare ke `/etc/ssl/cloudflare/origin-pull-ca.pem`, lalu buka dua baris komentar `ssl_client_certificate` dan `ssl_verify_client on` di `nginx.conf`. Uji dulu dengan `nginx -t`; salah pasang memutus situs, jadi minta izin eksplisit.

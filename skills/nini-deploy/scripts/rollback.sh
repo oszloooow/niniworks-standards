@@ -30,6 +30,7 @@ APP="$(cd "$APP" && pwd)"
 ENVF="$APP/shared/.env"
 PM2_APP="${PM2_APP:-$(basename "$APP")}"
 trap 'release_lock' EXIT
+check_app_name "$APP" "$PM2_APP"
 [ -L "$APP/current" ] || die "tidak ada symlink current di $APP"
 CUR="$(basename "$(readlink "$APP/current")")"
 
