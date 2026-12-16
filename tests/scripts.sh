@@ -314,14 +314,153 @@ mig "ALTER TABLE a RENAME TO b;\n"
 assert "RENAME TO (tabel) memblokir" test "$RC" -ne 0
 mig "DROP DATABASE x;\n"
 assert "DROP DATABASE memblokir" test "$RC" -ne 0
-mig "-- DROP TABLE a;\n/* TRUNCATE b;\n DELETE FROM c; */\nINSERT INTO t VALUES ('DROP TABLE x; -- bukan');\nDELETE FROM t WHERE id = 1;\nALTER TABLE a ADD COLUMN y int;\nCREATE TABLE b (id int);\n--> statement-breakpoint\nCREATE INDEX i ON b (id);\n"
-assert "berkas jinak (komentar, string, DELETE ber-WHERE, ADD COLUMN) lolos" test "$RC" -eq 0
+mig "-- DROP TABLE a;\n/* TRUNCATE b;\n DELETE FROM c; */\nINSERT INTO t VALUES ('DROP TABLE x; -- bukan');\nALTER TABLE a ADD COLUMN y int;\nCREATE TABLE b (id int);\n--> statement-breakpoint\nCREATE INDEX i ON b (id);\n"
+assert "berkas jinak (komentar, string, ADD COLUMN) lolos" test "$RC" -eq 0
 setup; echo 'export default defineConfig({ out: "./db/migrations" })' >"$T/src/drizzle.config.ts"; mkdir -p "$T/src/db/migrations"; echo "DROP TABLE users;" >"$T/src/db/migrations/0002.sql"; IN="$YD"; dep
 assert "folder migrasi dibaca dari drizzle.config (out)" test "$RC" -ne 0
 setup; echo 'export default defineConfig({ out: "./db/migrations" })' >"$T/src/drizzle.config.ts"; IN="$YD"; dep
 assert "drizzle.config ada tetapi folder migrasi tidak ada di commit: gagal keras dan jelas" bash -c "[ $RC -ne 0 ] && grep -q 'db/migrations' '$T/out'"
 setup; echo 'export default defineConfig({ out: "../../etc" })' >"$T/src/drizzle.config.ts"; IN="$YD"; dep
 assert "out di drizzle.config yang keluar dari repo ditolak" test "$RC" -ne 0
+
+# 8c. daftar izin (fail closed): hanya bentuk aditif yang dikenal lolos tanpa persetujuan
+sq() { printf '%s\n' "$1" >"$ROOT/q.sql"; bash -c ". '$D/lib.sh'; sql_is_destructive <'$ROOT/q.sql'" >"$ROOT/q.out" 2>&1; }
+blk() { if sq "$2"; then ok "butuh persetujuan: $1"; else bad "butuh persetujuan: $1"; fi; }
+pss() { if sq "$2"; then bad "aman: $1 ($(head -1 "$ROOT/q.out"))"; else ok "aman: $1"; fi; }
+blk dashstr "INSERT INTO t VALUES ('a--b'); DROP TABLE t;"
+blk blkstr $'INSERT INTO t VALUES (\'/*\');\nDROP TABLE t;'
+blk split $'DROP\nTABLE t;'
+blk cmt "DROP/**/TABLE t;"
+blk do 'DO $$ BEGIN DROP TABLE t; END $$;'
+blk fn 'CREATE FUNCTION f() RETURNS void AS $body$ BEGIN EXECUTE '"'"'TRUNCATE t'"'"'; END $body$ LANGUAGE plpgsql;'
+blk qid1 "CREATE TABLE \"a'b\" (x int); DROP TABLE t;"
+blk qid2 "CREATE TABLE \"--x\" (x int); DROP TABLE t;"
+blk nest "/* a /* b */ still comment */ DROP TABLE t;"
+blk select-only "/* a /* b */ DROP TABLE t; */ SELECT 1;"
+blk estr "SELECT E'\\''; DROP TABLE t; --';"
+blk estr-insert "INSERT INTO t VALUES (E'\\''); DROP TABLE t; --');"
+blk estr2 "SELECT E'a\\'b'; DROP TABLE t;"
+blk unterm_s "SELECT 'abc"
+blk unterm_c "/* abc"
+blk unterm_c_after "CREATE TABLE a (x int); /* abc"
+blk unterm_d 'INSERT INTO t VALUES ($$abc'
+blk dtag_digit "INSERT INTO t VALUES (\$a1\$ ' \$a1\$); DROP TABLE t; -- ';"
+blk ident_dollar "CREATE TABLE a\$\$ (x int); DROP TABLE t;"
+blk droptbl_q 'DROP TABLE"users";'
+blk trunc_q 'TRUNCATE"users";'
+blk delete_q 'DELETE FROM"users";'
+blk deletewhere 'DELETE FROM t WHERE id = 1;'
+blk update 'UPDATE t SET a = 1;'
+blk altdrop 'ALTER TABLE "t" DROP "c";'
+blk altdrop2 'ALTER TABLE "t" DROP COLUMN "c";'
+blk altmulti 'ALTER TABLE "t" ADD COLUMN "a" int, DROP COLUMN "c";'
+blk alttype 'ALTER TABLE "t" ALTER "c" TYPE text;'
+blk alttype2 'ALTER TABLE "t" ALTER COLUMN "c" SET DATA TYPE text;'
+blk setnotnull 'ALTER TABLE "t" ALTER COLUMN "c" SET NOT NULL;'
+blk rename 'ALTER TABLE "t" RENAME "a" TO "b";'
+blk rename2 'ALTER TABLE "t" RENAME COLUMN "a" TO "b";'
+blk droptype 'DROP TYPE "status" CASCADE;'
+blk dropview 'DROP MATERIALIZED VIEW mv;'
+blk dropindex 'DROP INDEX "i";'
+blk ustr "SELECT U&'d\\0061t\\+000061'; DROP TABLE t;"
+blk tab $'DROP\tTABLE t;'
+blk crlf $'DROP\r\nTABLE t;'
+blk do_exec "DO \$\$ BEGIN EXECUTE 'DROP TABLE t'; END \$\$;"
+blk do_nested 'DO $$BEGIN EXECUTE $q$DROP TABLE t$q$; END$$;'
+blk do_paren 'DO $$BEGIN PERFORM 1;DROP TABLE t; END$$;'
+blk do_tag_in_string 'DO $$ BEGIN ALTER TABLE a ADD CONSTRAINT c CHECK (x <> '"'"'$$; DROP TABLE t; --'"'"'); EXCEPTION WHEN duplicate_object THEN null; END $$;'
+blk do_extra 'DO $$ BEGIN ALTER TABLE a ADD CONSTRAINT c UNIQUE (x); EXCEPTION WHEN others THEN null; END $$;'
+blk do_dropinside 'DO $$ BEGIN ALTER TABLE a DROP COLUMN x; EXCEPTION WHEN duplicate_object THEN null; END $$;'
+blk with_delete 'WITH x AS (DELETE FROM t RETURNING 1) SELECT 1;'
+blk ctas 'CREATE TABLE y AS WITH d AS (DELETE FROM t RETURNING *) SELECT * FROM d;'
+blk insert_cte 'INSERT INTO y WITH d AS (DELETE FROM t RETURNING *) SELECT * FROM d;'
+blk upsert 'INSERT INTO t (a) VALUES (1) ON CONFLICT (a) DO UPDATE SET a = 2;'
+blk or_replace 'CREATE OR REPLACE VIEW v AS SELECT 1;'
+blk trigger 'CREATE TRIGGER x BEFORE INSERT ON t EXECUTE FUNCTION f();'
+blk semi_nospace 'SELECT 1;DROP TABLE t;'
+blk lower 'drop table t;'
+blk bp_in_comment $'/* x --> statement-breakpoint\nDROP TABLE t; --> statement-breakpoint\n*/'
+blk bp_in_string $'INSERT INTO t VALUES (\'--> statement-breakpoint DROP TABLE t; --> statement-breakpoint\');'
+blk bp_split 'CREATE TABLE a (x int)--> statement-breakpoint DROP TABLE t'
+pss create 'CREATE TABLE "x" ("id" serial PRIMARY KEY, "note" text DEFAULT '"'"'DROP TABLE y'"'"');'
+pss drizzlebp $'CREATE TABLE "a" ("id" int);\n--> statement-breakpoint\nCREATE INDEX "i" ON "a" ("id");'
+pss comments $'-- DROP TABLE a;\n/* TRUNCATE b; */\n'
+pss dropnotnull 'ALTER TABLE "t" ALTER COLUMN "c" DROP NOT NULL, ALTER "d" SET DEFAULT '"'"'x'"'"', ADD "e" text[] DEFAULT ARRAY['"'"'a'"'"','"'"'b'"'"'], ALTER "f" DROP DEFAULT;'
+pss comment_on 'COMMENT ON COLUMN t.c IS '"'"'drop table x'"'"';'
+pss insert 'INSERT INTO "roles" ("name") VALUES ('"'"'admin'"'"') ON CONFLICT DO NOTHING;'
+pss others 'CREATE SCHEMA IF NOT EXISTS s; CREATE EXTENSION IF NOT EXISTS pgcrypto; CREATE SEQUENCE s.q; ALTER TYPE "public"."st" ADD VALUE IF NOT EXISTS '"'"'x'"'"' BEFORE '"'"'y'"'"';'
+cat >"$ROOT/drizzle.sql" <<'SQL'
+CREATE TYPE "public"."status" AS ENUM('open', 'paid');--> statement-breakpoint
+CREATE TABLE "users" (
+	"id" text PRIMARY KEY NOT NULL,
+	"email" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "users_email_unique" UNIQUE("email")
+);
+--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS "orders" (
+	"id" serial PRIMARY KEY NOT NULL,
+	"user_id" text NOT NULL,
+	"total" bigint DEFAULT 0 NOT NULL,
+	"status" "status" DEFAULT 'open' NOT NULL
+);
+--> statement-breakpoint
+ALTER TABLE "orders" ADD CONSTRAINT "orders_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+DO $$ BEGIN
+ ALTER TABLE "orders" ADD CONSTRAINT "orders_user_fk2" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;
+EXCEPTION
+ WHEN duplicate_object THEN null;
+END $$;
+--> statement-breakpoint
+CREATE UNIQUE INDEX "orders_u" ON "orders" USING btree ("user_id","status") WHERE "orders"."total" > 0;--> statement-breakpoint
+ALTER TABLE "users" ADD COLUMN "active" boolean DEFAULT true NOT NULL;
+SQL
+assert_not "migrasi drizzle-kit yang realistis lolos" bash -c ". '$D/lib.sh'; sql_is_destructive <'$ROOT/drizzle.sql'"
+setup; cp "$ROOT/drizzle.sql" "$T/src/drizzle/0002.sql"; IN="$YD"; dep --yes
+assert "deploy dengan migrasi drizzle-kit realistis jalan tanpa persetujuan" test "$RC" -eq 0
+setup; printf 'CREATE TABLE ok (x int);\nUPDATE users SET role = 1 WHERE id = 9;\n' >"$T/src/drizzle/0002.sql"; IN="$YD"; dep
+assert "pesan menyebut berkas dan awal pernyataan yang bermasalah" bash -c "[ $RC -ne 0 ] && grep -q '0002.sql: UPDATE users SET role = 1' '$T/out' && ! grep -q 'CREATE TABLE ok' '$T/out'"
+awk 'BEGIN{for(i=0;i<9000;i++) printf "CREATE TABLE t%d (id int, note text DEFAULT \047xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\047, at timestamp);\n", i}' >"$ROOT/big.sql"
+awk 'BEGIN{printf "INSERT INTO t VALUES (1)"; for(i=0;i<100000;i++) printf ",(%d)", i; print ";"}' >>"$ROOT/big.sql"
+t0=$SECONDS; bash -c ". '$D/lib.sh'; sql_is_destructive <'$ROOT/big.sql'" >/dev/null 2>&1; brc=$?; t1=$SECONDS
+assert "berkas migrasi >1 MB dipindai dalam waktu wajar (< 8 dtk) dan lolos" bash -c "[ $brc -eq 1 ] && [ $((t1-t0)) -lt 8 ] && [ \$(wc -c <'$ROOT/big.sql') -gt 1000000 ]"
+
+# 8d. drizzle.config out
+cfg() { setup; printf '%b' "$1" >"$T/src/drizzle.config.ts"; mkdir -p "$T/src/db/m"; echo "DROP TABLE u;" >"$T/src/db/m/0002.sql"; IN="$YD"; dep; }
+cfg '// out: "./salah"\n/* out: "x" */\nexport default { layout: "nope", dbCredentials: { url: "postgres://h/d" }, out: "./db/m" }\n'
+assert "out: komentar dan 'layout' diabaikan, out asli dipakai" bash -c "[ $RC -ne 0 ] && grep -q '0002.sql' '$T/out'"
+cfg 'export default { layout: "x" }\n'
+assert "tanpa out: bawaan drizzle dipakai (bukan nilai layout)" test "$RC" -eq 0
+for c in 'export default { out: process.env.OUT }' 'export default { out }' 'export default { out: dir + "/m" }' 'export default { out: `./db/${x}` }'; do
+  cfg "$c\n"
+  assert "out bukan string polos ditolak jelas: $c" bash -c "[ $RC -ne 0 ] && grep -qi 'string polos' '$T/out'"
+done
+
+# 8e. kunci restore = kunci deploy walau shared/.env adalah symlink ke luar aplikasi
+setup; mkdir -p "$T/secret" "$T/bk"; mv "$T/app/shared/.env" "$T/secret/app.env"; ln -s "$T/secret/app.env" "$T/app/shared/.env"; echo PGDMP-fake >"$T/bk/db-20240101-000000.dump"
+mkdir -p "$T/app/shared/.nini.lock"; echo $$ >"$T/app/shared/.nini.lock/pid"
+RSA() { IN="restore
+"; run bash "$S/restore.sh" --file "$T/bk/db-20240101-000000.dump" --dir "$T/bk" --yes "$@"; }
+RSA --env-file "$T/app/shared/.env"
+assert "restore: .env symlink ke luar tetap memakai kunci aplikasi" bash -c "[ $RC -ne 0 ] && grep -qi 'sedang berjalan' '$T/out'"
+RSA --env-file "$T/secret/app.env"
+assert "restore: folder aplikasi tidak bisa ditentukan dari env-file berarti wajib --app" bash -c "[ $RC -ne 0 ] && grep -q -- '--app' '$T/out' && ! grep -q '^pg_restore --single' '$T/calls.log'"
+RSA --env-file "$T/secret/app.env" --app "$T/app"
+assert "restore --app memakai kunci aplikasi itu" bash -c "[ $RC -ne 0 ] && grep -qi 'sedang berjalan' '$T/out'"
+rm -rf "$T/app/shared/.nini.lock"; RSA --env-file "$T/secret/app.env" --app "$T/app"
+assert "restore --app jalan bila kunci bebas" test "$RC" -eq 0
+
+# 8f. minor: nama database, query tanpa '=', PID milik pengguna lain
+for u in 'postgresql://u@h/a%3Db' 'postgresql://u@h/d?dbname=postgres://x/y' 'postgresql://u@h/d?sslmode'; do
+  setup; { echo "DATABASE_URL=$u"; echo PORT=3100; } >"$T/app/shared/.env"; chmod 600 "$T/app/shared/.env"
+  run bash "$S/backup.sh" --env-file "$T/app/shared/.env" --dir "$T/bk" --yes
+  assert "DATABASE_URL ditolak: $u" bash -c "[ $RC -ne 0 ] && ! grep -q '^pg_dump' '$T/calls.log'"
+done
+if [ "$(id -u)" -ne 0 ]; then
+  setup; mkdir -p "$T/app/shared/.nini.lock"; echo 1 >"$T/app/shared/.nini.lock/pid"; IN="$YD"; dep --yes
+  assert "kunci milik proses pengguna lain (kill -0 EPERM) dianggap hidup" bash -c "[ $RC -ne 0 ] && grep -qi 'sedang berjalan' '$T/out'"
+fi
+assert "pengambilalihan kunci basi memakai rename atomik" grep -q 'mv "$dir" "$dir.stale' "$S/common.sh"
 
 # ---------- 9. pemangkasan rilis ----------
 setup; for i in 1 2 3 4; do mkdir -p "$T/app/releases/2023010${i}000000-r$i"; done
