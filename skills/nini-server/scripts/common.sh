@@ -66,15 +66,22 @@ db_export_env() {
   db="${path%%/*}"
   user="$(urldecode "$user")"; pass="$(urldecode "$pass")"; db="$(urldecode "$db")"; host="$(urldecode "$host")"
   unset PGHOST PGPORT PGUSER PGDATABASE PGSSLMODE PGPASSFILE PGPASSWORD PGSERVICE PGSERVICEFILE
-  local oldifs="$IFS"; IFS='&'
+  local oldifs="$IFS" sslmode=""; IFS='&'
   for kv in $query; do
+    [ -n "$kv" ] || continue
     k="${kv%%=*}"; v="$(urldecode "${kv#*=}")"
     case "$k" in
       host) host="$v" ;;
-      sslmode) export PGSSLMODE="$v" ;;
+      port) port="$v" ;;
+      user) user="$v" ;;
+      dbname) db="$v" ;;
+      password) pass="$v" ;;
+      sslmode) sslmode="$v" ;;
+      *) IFS="$oldifs"; die "kunci query DATABASE_URL tidak didukung: '$k' (didukung: host, port, user, dbname, password, sslmode)" ;;
     esac
   done
   IFS="$oldifs"
+  [ -z "$sslmode" ] || export PGSSLMODE="$sslmode"
   [ -n "$db" ] || die "nama database tidak ada di DATABASE_URL"
   [ -n "$host" ] && export PGHOST="$host"
   [ -n "$port" ] && export PGPORT="$port"
