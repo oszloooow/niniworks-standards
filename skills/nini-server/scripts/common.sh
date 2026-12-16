@@ -20,7 +20,7 @@ env_get() {
 require_private_file() {
   local f="$1" m
   [ -f "$f" ] || die "berkas tidak ada: $f"
-  m="$(stat -c %a "$f" 2>/dev/null || stat -f %Lp "$f")"
+  m="$(stat -L -c %a "$f" 2>/dev/null || stat -L -f %Lp "$f")"
   if [ "$m" != "600" ] && [ "$m" != "400" ]; then
     die "izin $f adalah $m, harus 600. Perbaiki dengan: chmod 600 '$f'"
   fi
@@ -92,22 +92,45 @@ db_export_env() {
   PG_DESC="host=${PGHOST:-(soket lokal)} port=${PGPORT:-bawaan} db=$PGDATABASE user=${PGUSER:-bawaan}"
 }
 
+# Jalur sebenarnya (ikuti symlink) tanpa realpath, yang tidak ada di semua sistem.
+resolve_path() {
+  local f="$1" t n=0
+  while [ -L "$f" ] && [ "$n" -lt 20 ]; do
+    t="$(readlink "$f")"
+    case "$t" in /*) f="$t" ;; *) f="$(dirname "$f")/$t" ;; esac
+    n=$((n+1))
+  done
+  printf '%s/%s' "$(cd "$(dirname "$f")" && pwd -P)" "$(basename "$f")"
+}
+
 # Kunci bersama deploy, rollback, dan restore: satu folder (mkdir atomik) berisi pid.
 LOCK_DIR=""
 release_lock() { [ -n "$LOCK_DIR" ] && rm -rf "$LOCK_DIR"; LOCK_DIR=""; }
+file_age() {
+  local m now
+  m="$(stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0)"
+  now="$(date +%s)"
+  echo $(( now - m ))
+}
+lock_busy() {
+  die "operasi lain sedang berjalan ($1, kunci $2). Tunggu sampai selesai. Hanya bila yakin tidak ada proses itu (cek: ps -p <PID>), hapus kunci dengan: rm -rf '$2'"
+}
 acquire_lock() {
   local dir="$1" pid
-  if mkdir "$dir" 2>/dev/null; then
-    :
-  else
+  if ! mkdir "$dir" 2>/dev/null; then
     pid="$(cat "$dir/pid" 2>/dev/null || true)"
-    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-      die "operasi lain sedang berjalan (PID $pid, kunci $dir). Tunggu sampai selesai."
+    if [ -n "$pid" ]; then
+      kill -0 "$pid" 2>/dev/null && lock_busy "PID $pid" "$dir"
+    else
+      # Pemilik kunci mungkin baru membuat folder dan belum menulis pid: anggap hidup selama 5 detik pertama.
+      [ "$(file_age "$dir")" -lt 5 ] && lock_busy "kunci baru dibuat, pid belum tertulis" "$dir"
     fi
-    warn "kunci kedaluwarsa (PID ${pid:-tidak diketahui} tidak aktif) diambil alih."
+    warn "kunci kedaluwarsa (PID ${pid:-tidak ada} tidak aktif) diambil alih."
     rm -rf "$dir"
-    mkdir "$dir" 2>/dev/null || die "operasi lain sedang berjalan (kunci $dir)."
+    mkdir "$dir" 2>/dev/null || lock_busy "kunci direbut proses lain" "$dir"
   fi
-  echo "$$" >"$dir/pid"
   LOCK_DIR="$dir"
+  # pid ditulis atomik: tulis ke berkas sementara lalu rename.
+  echo "$$" >"$dir/pid.tmp.$$"
+  mv -f "$dir/pid.tmp.$$" "$dir/pid"
 }

@@ -4,7 +4,9 @@
 # Pemakaian:
 #   restore.sh --env-file <.env izin 600> --file <cadangan.dump> --dir <folder snapshot> [--yes]
 # Urutan: verifikasi berkas, snapshot kondisi sekarang (pre-restore-*.dump), baru memulihkan.
-# Memulihkan dalam satu transaksi (psql -1, ON_ERROR_STOP): gagal di tengah berarti tidak ada yang berubah.
+# Jaminan: pg_restore --single-transaction --exit-on-error. Galat pertama menghentikan dan membatalkan seluruh
+# transaksi, jadi pemulihan setengah jalan tidak meninggalkan objek yang sudah terhapus oleh --clean.
+# Bukan jaminan: objek di luar dump, ekstensi/role global, dan apa pun yang dijalankan aplikasi saat restore.
 # Bila snapshot gagal (keluar 1), restore dibatalkan. Memulihkan menimpa data hidup: minta izin eksplisit pemilik.
 # Untuk uji restore, arahkan --env-file ke database sementara, bukan produksi.
 set -euo pipefail
@@ -48,7 +50,7 @@ printf 'Ini menimpa data hidup. Ketik "restore" lalu Enter untuk melanjutkan: '
 ans=""; read -r ans || true; printf '\n'
 [ "$ans" = "restore" ] || die "tidak dikonfirmasi, tidak ada yang diubah."
 
-acquire_lock "$(dirname "$ENVF")/.nini.lock"
+acquire_lock "$(dirname "$(resolve_path "$ENVF")")/.nini.lock"
 rc=0
 bash "$BACKUP" --env-file "$ENVF" --dir "$DIR" --name pre-restore --yes || rc=$?
 case "$rc" in
@@ -60,5 +62,12 @@ SNAP="$(ls -t "$DIR"/pre-restore-*.dump 2>/dev/null | head -1 || true)"
 say "Snapshot kondisi sebelum restore: $SNAP"
 say "Kembali ke kondisi itu bila perlu: restore.sh --env-file '$ENVF' --file '$SNAP' --dir '$DIR' --yes"
 
-pg_restore --clean --if-exists --no-owner "$FILE" | psql -q -1 -v ON_ERROR_STOP=1
+# Satu transaksi dan berhenti di galat pertama (koneksi dari PG* dan PGPASSFILE; tanpa URL atau sandi di argumen).
+# --single-transaction membuat seluruh pemulihan (termasuk DROP dari --clean) di-rollback bila ada galat.
+if ! pg_restore --single-transaction --exit-on-error --clean --if-exists --no-owner -d "$PGDATABASE" "$FILE"; then
+  printf 'GAGAL: pg_restore berhenti dengan galat. Karena satu transaksi, database seharusnya tidak berubah; periksa dulu.\n' >&2
+  printf 'Snapshot kondisi sebelum restore ada di: %s\n' "${SNAP:-$DIR/pre-restore-*.dump}" >&2
+  printf 'Kembali ke kondisi itu bila perlu: restore.sh --env-file "%s" --file "%s" --dir "%s" --yes\n' "$ENVF" "${SNAP:-<snapshot>}" "$DIR" >&2
+  exit 1
+fi
 say "Restore selesai. Cek /api/health dan satu layar utama."
