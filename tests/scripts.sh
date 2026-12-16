@@ -287,7 +287,7 @@ assert "rahasia tidak tercetak oleh deploy" no_secret
 assert "sudo tidak pernah dipanggil" bash -c "! grep -q '^sudo' '$T/calls.log'"
 
 # ---------- 10b. I2: kunci ----------
-setup; touch "$T/hold"
+setup; touch "$T/hold"; mkdir -p "$T/app/releases/20230101000000-older/.next"
 ( cd "$T" && printf '%s' "$YD" | env PATH="$T/bin:$PATH" HOME="$T/home" FAKE_LOG="$T/calls.log" FAKE_SRC="$T/src" FAKE_HOLD="$T/hold" FAKE_PGPASS_LINE="$PGPASS_LINE" HEALTH_RETRIES=2 HEALTH_DELAY=0 bash "$D/deploy.sh" "$T/app" --source "$T/src" --yes ) >"$T/outA" 2>&1 &
 APID=$!
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do [ -d "$T/app/shared/.nini.lock" ] && break; /bin/sleep 0.2; done
@@ -301,7 +301,7 @@ mkdir -p "$T/bk"; echo PGDMP-fake >"$T/bk/db-20240101-000000.dump"; IN="restore
 assert "restore serentak dengan deploy ditolak" bash -c "[ $RC -ne 0 ] && grep -qi 'sedang berjalan' '$T/out' && ! grep -q '^psql' '$T/calls.log'"
 rm -f "$T/hold"; wait "$APID"; ARC=$?
 assert "deploy pertama tetap selesai sukses" test "$ARC" -eq 0
-assert "hanya satu rilis baru dibuat" test "$(rel_n)" = "2"
+assert "hanya satu rilis baru dibuat (3 = lama + older + baru)" test "$(rel_n)" = "3"
 setup; mkdir -p "$T/app/shared/.nini.lock"; echo 999999 >"$T/app/shared/.nini.lock/pid"; IN="$YD"; dep --yes
 assert "kunci basi (PID mati) diambil alih dengan peringatan" bash -c "[ $RC -eq 0 ] && grep -qi 'kedaluwarsa' '$T/out'"
 

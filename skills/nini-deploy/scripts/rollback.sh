@@ -1,43 +1,52 @@
 #!/usr/bin/env bash
-# Kembalikan symlink current ke rilis sebelumnya. Bawaannya DRY-RUN.
+# Kembalikan symlink current ke rilis terakhir yang sehat. Bawaannya DRY-RUN.
 #
-# Pemakaian: rollback.sh <app-dir> [--to <nama-rilis>] [--yes]
-# Tidak menyentuh database. Skrip ini tidak memakai sudo dan tidak mencetak rahasia.
+# Pemakaian: rollback.sh <app-dir> [--to <nama-rilis>] [--yes] [--dry-run]
+# Tujuan bawaan: rilis .last-good (dicatat deploy setelah health lolos), atau rilis layak terbaru
+# yang lebih tua dari current. Rilis bertanda .failed atau tanpa build .next tidak dipilih.
+# Tidak menyentuh database. Tidak memakai sudo, tidak mencetak rahasia, tracing dimatikan.
 set -euo pipefail
+set +x
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib.sh
 . "$HERE/lib.sh"
 
-APP="" TO="" YES=0
+APP="" TO="" TO_SET=0 YES=0 DRY=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    --to) [ $# -ge 2 ] || die "--to butuh nama rilis"; TO="$2"; shift ;;
+    --to) [ $# -ge 2 ] || die "--to butuh nama rilis"; TO="$2"; TO_SET=1; shift ;;
     --yes) YES=1 ;;
-    -h|--help) sed -n '2,6p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    --dry-run) DRY=1 ;;
+    -h|--help) sed -n '2,8p' "${BASH_SOURCE[0]}"; exit 0 ;;
     -*) die "opsi tidak dikenal: $1" ;;
     *) [ -z "$APP" ] || die "terlalu banyak argumen"; APP="$1" ;;
   esac
   shift
 done
 [ -n "$APP" ] || die "pakai: rollback.sh <app-dir> [--to rilis] [--yes]"
+[ "$DRY" -eq 0 ] || [ "$YES" -eq 0 ] || die "--dry-run dan --yes saling bertentangan."
 [ -d "$APP" ] || die "folder aplikasi tidak ada: $APP"
 APP="$(cd "$APP" && pwd)"
 ENVF="$APP/shared/.env"
 PM2_APP="${PM2_APP:-$(basename "$APP")}"
+trap 'release_lock' EXIT
 [ -L "$APP/current" ] || die "tidak ada symlink current di $APP"
 CUR="$(basename "$(readlink "$APP/current")")"
 
-if [ -z "$TO" ]; then
-  for r in $(ls -1 "$APP/releases" | sort -r); do
-    if [ "$r" \< "$CUR" ]; then TO="$r"; break; fi
-  done
+if [ "$TO_SET" -eq 1 ]; then
+  if [ -z "$TO" ] || [ "$TO" = "." ] || [ "$TO" = ".." ] || ! [[ "$TO" =~ ^[A-Za-z0-9._-]+$ ]]; then
+    die "nama rilis tidak valid: '$TO' (hanya huruf, angka, titik, garis bawah, tanda hubung)."
+  fi
+  [ -d "$APP/releases/$TO" ] || die "rilis tidak ada: $TO"
+  [ -d "$APP/releases/$TO/.next" ] || die "rilis $TO tidak punya build .next, tidak bisa dijalankan."
+  [ ! -e "$APP/releases/$TO/.failed" ] || die "rilis $TO bertanda .failed (deploy sebelumnya gagal), tidak dipilih."
+else
+  TO="$(pick_rollback_target "$APP" "$CUR")" || die "tidak ada rilis sehat sebelumnya untuk dikembalikan."
 fi
-[ -n "$TO" ] || die "tidak ada rilis sebelumnya untuk dikembalikan."
-case "$TO" in */*|..*) die "nama rilis tidak valid: $TO" ;; esac
-[ -d "$APP/releases/$TO" ] || die "rilis tidak ada: $TO"
 [ "$TO" != "$CUR" ] || die "rilis tujuan sama dengan yang sedang jalan."
 
-PORT="$(env_get "$ENVF" PORT 2>/dev/null || true)"; PORT="${PORT:-3000}"
+PORT="$(env_get "$ENVF" PORT 2>/dev/null || true)"
+[ -n "$PORT" ] || die "PORT tidak ada di $ENVF."
 HURL="${HEALTH_URL:-http://127.0.0.1:$PORT/api/health}"
 
 say "Rencana rollback"
@@ -52,10 +61,15 @@ if [ "$YES" -ne 1 ]; then
   exit 0
 fi
 confirm_word "rollback"
+acquire_lock "$APP/shared/.nini.lock"
 
 swap_link "$APP" "releases/$TO"
-pm2_reload "$APP" "$PM2_APP"
+if ! pm2_reload "$APP" "$PM2_APP"; then
+  say "pm2 reload GAGAL setelah rollback ke $TO. Periksa pm2 logs dan beri tahu pemilik."
+  exit 1
+fi
 if health_check "$HURL"; then
+  write_last_good "$APP" "$TO"
   say "Rollback selesai: current sekarang $TO. Catat penyebab dan beri tahu pemilik."
 else
   say "Health GAGAL setelah rollback ke $TO. Periksa log (pm2 logs) dan beri tahu pemilik; coba rilis yang lebih lama dengan --to."

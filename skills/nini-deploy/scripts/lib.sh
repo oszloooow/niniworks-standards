@@ -1,28 +1,9 @@
 #!/usr/bin/env bash
 # Fungsi bersama deploy.sh dan rollback.sh. Dimuat dengan `source`, bukan dijalankan langsung.
 set -euo pipefail
-
-say() { printf '%s\n' "$*"; }
-warn() { printf 'PERINGATAN: %s\n' "$*" >&2; }
-die() { printf 'GAGAL: %s\n' "$*" >&2; exit 1; }
-
-# Nilai kunci dari berkas env tanpa mengeksekusinya. Tidak pernah dicetak.
-env_get() {
-  local file="$1" key="$2" v
-  v="$(grep -m1 "^${key}=" "$file" 2>/dev/null | cut -d= -f2- || true)"
-  v="${v%\"}"; v="${v#\"}"; v="${v%\'}"; v="${v#\'}"
-  printf '%s' "$v"
-}
-
-# Berkas rahasia harus izin 600 (atau 400).
-require_private_file() {
-  local f="$1" m
-  [ -f "$f" ] || die "berkas tidak ada: $f"
-  m="$(stat -c %a "$f" 2>/dev/null || stat -f %Lp "$f")"
-  if [ "$m" != "600" ] && [ "$m" != "400" ]; then
-    die "izin $f adalah $m, harus 600. Perbaiki dengan: chmod 600 '$f'"
-  fi
-}
+set +x
+# shellcheck source=../../nini-server/scripts/common.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../nini-server/scripts/common.sh"
 
 # Minta ketikan kata persis dari stdin. Gagal bila tidak cocok.
 confirm_word() {
@@ -33,10 +14,10 @@ confirm_word() {
   [ "$ans" = "$word" ] || die "tidak dikonfirmasi, tidak ada yang diubah."
 }
 
-# Ganti symlink current sesempit mungkin (atomik bila mv -T tersedia).
+# Ganti symlink current: atomik lewat mv -T bila ada (GNU), kalau tidak ln -sfn. Nama sementara unik per proses.
 swap_link() {
   local app="$1" target="$2" tmp
-  tmp="$app/.current.new"
+  tmp="$app/.current.new.$$"
   ln -sfn "$target" "$tmp"
   if mv -T "$tmp" "$app/current" 2>/dev/null; then
     return 0
@@ -64,6 +45,61 @@ health_check() {
     say "  health belum sehat (percobaan $i dari $tries)"
     sleep "$delay"
     i=$((i+1))
+  done
+  return 1
+}
+
+# Nama rilis baku: 14 angka, tanda hubung, lalu karakter aman. Hanya nama baku yang pernah dipangkas.
+valid_release_name() { [[ "$1" =~ ^[0-9]{14}-[A-Za-z0-9._-]+$ ]]; }
+# Daftar rilis, terbaru dulu, satu per baris (glob, jadi aman untuk nama berspasi).
+releases_desc() {
+  local d
+  for d in "$1/releases"/*/; do
+    [ -d "$d" ] || continue
+    d="${d%/}"; basename "$d"
+  done | LC_ALL=C sort -r
+}
+# Rilis layak dikembalikan: folder ada, punya build .next, tidak bertanda .failed.
+release_ok() { [ -d "$1/releases/$2/.next" ] && [ ! -e "$1/releases/$2/.failed" ]; }
+last_good() { cat "$1/shared/.last-good" 2>/dev/null || true; }
+write_last_good() {
+  local app="$1" name="$2" tmp
+  tmp="$app/shared/.last-good.tmp.$$"
+  printf '%s\n' "$name" >"$tmp"
+  mv -f "$tmp" "$app/shared/.last-good"
+}
+
+# Pilih tujuan rollback: last-good bila bukan current dan layak, kalau tidak rilis layak terbaru yang lebih tua dari current.
+pick_rollback_target() {
+  local app="$1" cur="$2" lg r
+  lg="$(last_good "$app")"
+  if [ -n "$lg" ] && [ "$lg" != "$cur" ] && release_ok "$app" "$lg"; then
+    printf '%s' "$lg"; return 0
+  fi
+  while IFS= read -r r; do
+    if [ "$r" \< "$cur" ] && release_ok "$app" "$r"; then printf '%s' "$r"; return 0; fi
+  done < <(releases_desc "$app")
+  return 1
+}
+
+# Pindai migrasi baru (belum ada atau berbeda dari rilis sebelumnya), tanpa komentar SQL.
+# Mengembalikan 0 bila ada perintah yang menghapus data.
+scan_destructive() {
+  local newdir="$1" olddir="$2" f old
+  for f in "$newdir"/drizzle/*.sql; do
+    [ -f "$f" ] || continue
+    old="$olddir/drizzle/$(basename "$f")"
+    if [ -n "$olddir" ] && [ -f "$old" ] && cmp -s "$f" "$old"; then continue; fi
+    if awk '{ line=$0; out="";
+        while (length(line)>0) {
+          if (inc) { i=index(line,"*/"); if (i) { inc=0; line=substr(line,i+2) } else { line="" } }
+          else { i=index(line,"/*"); j=index(line,"--");
+            if (j && (!i || j<i)) { out=out substr(line,1,j-1); line="" }
+            else if (i) { out=out substr(line,1,i-1); inc=1; line=substr(line,i+2) }
+            else { out=out line; line="" } } }
+        print out }' "$f" | grep -qiE 'DROP[[:space:]]+(TABLE|COLUMN|SCHEMA)|TRUNCATE|DELETE[[:space:]]+FROM'; then
+      return 0
+    fi
   done
   return 1
 }
