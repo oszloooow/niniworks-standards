@@ -26,7 +26,7 @@ Panggil dengan nama lewat alat skill. Bila agent tidak punya alat itu, baca berk
 ## Urutan kerja (wajib)
 1. Desain disetujui pemilik, lalu rencana implementasi. Lihat `guides/cara-membuat-app.md`.
 2. Backend dan UI, dengan test.
-3. QA. Kerja belum selesai sebelum QA lolos (`npx tsc --noEmit`, `npm test`, `npm run build` hijau).
+3. QA. Kerja belum selesai sebelum QA lolos (`npx tsc --noEmit`, `npm test`, `npm run build` hijau, dan pemeriksa standar `nini-check` keluar 0; jalurnya di `nini-qa`).
 4. Minta izin deploy. Jangan deploy atau push ke `main` tanpa konfirmasi eksplisit di pesan pemilik sekarang.
 
 ## Aturan yang selalu berlaku

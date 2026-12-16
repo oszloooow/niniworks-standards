@@ -21,6 +21,9 @@ Pakai komponen standar. Jangan menulis tombol, input uang, input password, tabel
 - Kredit Niniworks hanya di sidebar dan login (`BrandFooter`), tidak pernah di hasil cetak atau export.
 - Hasil kerja dicek di kedua gaya (`pro` dan `fun`).
 
+## Halaman auth (kontrak rute)
+Wajib ada: `/login`, `/lupa-password`, `/buat-password` (token dari fragmen `#token=` lewat `location.hash`, tidak pernah dari query), dan `/register` hanya bila register dibuka. Salin `src/app/login`, `src/app/lupa-password`, `src/app/buat-password`, `src/app/register` dari repo niniworks-ui, lalu ganti `demoAuth` dengan `authClient` aplikasi. Link undangan dan reset menunjuk ke `/buat-password#token=...`, jadi nama rute tidak boleh diganti. Rincian sisi server: `nini-backend/guides/auth.md`.
+
 ## Kontrak overlay (sering salah)
 - Pindah halaman setelah simpan dilakukan di dalam `onClose`, bukan di `onSubmit`.
 - `backCloses` default hanya untuk profil `kiosk`; profil `web` menyalakannya sendiri.

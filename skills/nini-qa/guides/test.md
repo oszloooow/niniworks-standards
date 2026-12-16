@@ -9,7 +9,7 @@
 - Uji skill: beri agent tugas "buat halaman login" tanpa penjelasan lain; hasil harus memakai komponen standar.
 
 ## Pemeriksa standar
-Jalankan dari repo `niniworks-standards`: `scripts/nini-check [--json] [folder aplikasi]` (bawaan folder saat ini). Hanya bash dan grep, tanpa jaringan, tidak menulis ke proyek. Keluar 0 bila tanpa pelanggaran, 1 bila ada, 2 bila salah pakai. `--json` untuk mesin.
+Jalankan dari repo `niniworks-standards`: `scripts/nini-check [--json] [folder aplikasi]` (bawaan folder saat ini). Agent yang hanya tahu folder skill memakai `<folder skill nini-qa>/../../scripts/nini-check`, mis. `~/.claude/skills/nini-qa/../../scripts/nini-check --json /jalur/aplikasi` (jalur langsung bekerja lewat symlink; `cd` ke sana tidak, pakai `cd -P` bila perlu). Hanya bash dan grep, tanpa jaringan, tidak menulis ke proyek. Keluar 0 bila tanpa pelanggaran, 1 bila ada, 2 bila salah pakai. `--json` untuk mesin.
 
 Yang diperiksa:
 - `raw-color`: warna hex di luar token (`tokens.css` dan `src/ui/niniworks/` dilewati).

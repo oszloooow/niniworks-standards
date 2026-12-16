@@ -11,7 +11,7 @@ Gerbang sebelum deploy. Jalankan sendiri dan tempel hasilnya; jangan klaim lolos
 1. `npx tsc --noEmit`
 2. `npm test` (Vitest)
 3. `npm run build`
-4. Pemeriksa standar: `scripts/nini-check [--json] [folder]` (dari repo `niniworks-standards`; hanya butuh bash dan grep, tanpa jaringan). Wajib keluar 0 sebelum menyatakan selesai; tempel hasilnya. Pelanggaran diperbaiki; pengecualian hanya dengan komentar `nini-ignore: alasan` yang tetap dilaporkan. Peringatan versi lama (`standar-lama`) disampaikan ke pemilik. Rincian di `guides/test.md`. Jangan pernah menyatakan pemeriksa lolos bila skripnya tidak dijalankan.
+4. Pemeriksa standar: `scripts/nini-check [--json] [folder]` (dari repo `niniworks-standards`; hanya butuh bash dan grep, tanpa jaringan). Dari folder skill ini jalurnya `<folder skill nini-qa>/../../scripts/nini-check`, mis. `~/.claude/skills/nini-qa/../../scripts/nini-check --json .` (juga lewat symlink skill terpasang, karena `..` di jalur berkas mengikuti target symlink). Jangan `cd` ke `<folder skill>/../..` (shell menghitung `..` secara logis dan berakhir di `~/.claude`); bila butuh foldernya: `cd -P <folder skill>/../..`. Wajib keluar 0 sebelum menyatakan selesai; tempel hasilnya. Pelanggaran diperbaiki; pengecualian hanya dengan komentar `nini-ignore: alasan` yang tetap dilaporkan. Peringatan versi lama (`standar-lama`) disampaikan ke pemilik. Rincian di `guides/test.md`. Jangan pernah menyatakan pemeriksa lolos bila skripnya tidak dijalankan.
 5. Cek keamanan (`guides/keamanan.md`).
 6. Cek tampilan 320 sampai 2560px dan HP mendatar, di gaya `pro` dan `fun`, tanpa scroll horizontal.
 

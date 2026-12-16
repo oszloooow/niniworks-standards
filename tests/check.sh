@@ -115,4 +115,33 @@ check "tests/scripts.sh lulus (skrip deploy dan server)" "[ $rc -eq 0 ]"
 check "tidak ada 'Tugas 13' tersisa di panduan" "! grep -rq 'Tugas 13' '$REPO/skills'"
 check "tidak ada 'garis besar' tersisa di panduan deploy dan server" "! grep -rqi 'garis besar' '$REPO/skills/nini-deploy' '$REPO/skills/nini-server'"
 
+# --- Ulasan akhir ---
+for k in APP_URL BETTER_AUTH_SECRET DATABASE_URL PORT SMTP_HOST SMTP_PORT SMTP_USER SMTP_PASS SMTP_FROM_NAME; do
+  check "data.md: daftar env lengkap memuat $k" "grep -q '^| \`$k\`' '$REPO/skills/nini-backend/guides/data.md'"
+done
+check "deploy.md menyebut APP_URL dan bahwa deploy.sh menolak bila hilang" "grep -q 'APP_URL' '$REPO/skills/nini-deploy/guides/deploy.md' && grep -q 'menolak.*APP_URL\|APP_URL.*menolak\|APP_URL.*ditolak' '$REPO/skills/nini-deploy/guides/deploy.md'"
+check "deploy.md: klon seluruh repo standar" "grep -q 'klon seluruh repo' '$REPO/skills/nini-deploy/guides/deploy.md'"
+check "deploy.md: tidak lagi menyuruh ganti APP_NAME" "! grep -q 'ganti \`APP_NAME\`' '$REPO/skills/nini-deploy/guides/deploy.md'"
+check "deploy.md: nama folder = nama PM2" "grep -q 'nama folder' '$REPO/skills/nini-deploy/guides/deploy.md'"
+check "data.md: drizzle.config memuat skema auth dan out" "grep -q 'src/ui/niniworks/auth/server/schema.ts' '$REPO/skills/nini-backend/guides/data.md' && grep -q 'out: \"./drizzle\"' '$REPO/skills/nini-backend/guides/data.md' && grep -q 'defineConfig' '$REPO/skills/nini-backend/guides/data.md'"
+check "data.md: skrip db:migrate dan db:generate" "grep -qF '\"db:migrate\": \"drizzle-kit migrate\"' '$REPO/skills/nini-backend/guides/data.md' && grep -qF '\"db:generate\": \"drizzle-kit generate\"' '$REPO/skills/nini-backend/guides/data.md'"
+check "data.md: health mengimpor @/lib/db (sama dengan templat)" "grep -qF 'from \"@/lib/db\"' '$REPO/skills/nini-backend/guides/data.md' && ! grep -qF 'from \"@/db\"' '$REPO/skills/nini-backend/guides/data.md'"
+for r in /login /lupa-password /buat-password /register '#token='; do
+  check "kontrak rute auth: $r di auth.md dan nini-ui" "grep -qF -- '$r' '$REPO/skills/nini-backend/guides/auth.md' && grep -qF -- '$r' '$REPO/skills/nini-ui/SKILL.md'"
+done
+check "kontrak rute menunjuk berkas demo yang disalin" "grep -q 'src/app/buat-password' '$REPO/skills/nini-backend/guides/auth.md' && grep -q 'src/app/buat-password' '$REPO/skills/nini-ui/SKILL.md'"
+check "seed: templat dan perintah jalan persis" "grep -q 'seed-admin.template.ts' '$REPO/skills/nini-backend/guides/auth.md' && grep -qF 'npx tsx --env-file=.env scripts/seed-admin.ts' '$REPO/skills/nini-backend/guides/auth.md'"
+check "seed: tidak mengimpor nini-auth (server-only) dan tanpa top-level await" "! grep -q '^const .* = await createAccount' '$REPO/skills/nini-backend/guides/auth.md' && grep -q 'buildAuth' '$REPO/skills/nini-backend/guides/auth.md'"
+check "auth.md: logout dan penjaga halaman (requireUser, safeNext)" "grep -q 'logout' '$REPO/skills/nini-backend/guides/auth.md' && grep -q 'requireUser' '$REPO/skills/nini-backend/guides/auth.md' && grep -q 'safeNext' '$REPO/skills/nini-backend/guides/auth.md'"
+check "auth.md: peran register = ROLE_RANK[0]" "grep -qF 'ROLE_RANK[0]' '$REPO/skills/nini-backend/guides/auth.md'"
+check "jalur nini-check lewat folder skill" "grep -qF '../../scripts/nini-check' '$REPO/skills/nini-qa/SKILL.md' && grep -qF '../../scripts/nini-check' '$REPO/skills/nini-qa/guides/test.md' && grep -qF '../../scripts/nini-check' '$REPO/AGENTS.md'"
+check "jalur nini-check benar-benar ada dari folder skill" "[ -x '$REPO/skills/nini-qa/../../scripts/nini-check' ]"
+HQ="$(mktemp -d)"; mkdir -p "$HQ/.claude/skills"; HOME="$HQ" bash "$REPO/install.sh" >/dev/null 2>&1
+check "jalur nini-check terbuka lewat symlink skill terpasang" "'$HQ/.claude/skills/nini-qa/../../scripts/nini-check' --version | grep -q 'nini-check'"
+rm -rf "$HQ"
+check "email.md: register tetap OK walau SMTP gagal" "! grep -q 'OTP register gagal kirim: pengguna diberi tahu' '$REPO/skills/nini-backend/guides/email.md' && grep -q 'register.*OK\|OK.*register' '$REPO/skills/nini-backend/guides/email.md'"
+check "spesifikasi: register tetap OK walau SMTP gagal, token #token=" "! grep -q 'OTP register: pengguna diberi tahu gagal' '$REPO/docs/superpowers/specs/2026-12-15-niniworks-standards-v2-design.md' && grep -qF '#token=' '$REPO/docs/superpowers/specs/2026-12-15-niniworks-standards-v2-design.md' && ! grep -qF '?token=' '$REPO/docs/superpowers/specs/2026-12-15-niniworks-standards-v2-design.md'"
+check "nini/SKILL.md: QA memuat nini-check" "grep -q 'nini-check' '$REPO/skills/nini/SKILL.md'"
+check "batas server action (Next-Action) disebut di panduan auth" "grep -q 'Next-Action' '$REPO/skills/nini-backend/guides/auth.md' && grep -q 'Next-Action' '$REPO/skills/nini-deploy/guides/deploy.md'"
+
 echo; [ $FAILS -eq 0 ] && echo "SEMUA LULUS" || { echo "$FAILS GAGAL"; exit 1; }

@@ -16,7 +16,7 @@ description: Pakai bila membuat atau mengubah sisi server aplikasi Niniworks: sk
 - Master data dinamis dengan `is_active`, bukan hardcode.
 
 ## Pasang
-Item registry `auth-server` (ikut memasang `auth`, `niniworks-base`, `form-kit`). `auth/server/actions.template.ts` contoh: salin ke `src/app/auth-actions.ts`, ganti impor ke `@/lib/nini-auth`. Tambahkan `"**/*.template.ts"` ke `exclude` di `tsconfig.json` (atau hapus contoh setelah disalin), kalau tidak `tsc` gagal.
+Item registry `auth-server` (ikut memasang `auth`, `niniworks-base`, `form-kit`, serta `pg`, `drizzle-kit`, `tsx`). Templat di `src/ui/niniworks/auth/server/*.template.ts` (db, auth-core, nini-auth, actions, session, drizzle.config, seed-admin): salin ke lokasinya, urutan di kepala `actions.template.ts` dan `guides/auth.md`. Env lengkap di `guides/data.md`; halaman auth wajib (`/login`, `/lupa-password`, `/buat-password`, `/register`) di `guides/auth.md`. Tambahkan `"**/*.template.ts"` ke `exclude` di `tsconfig.json` (atau hapus contoh setelah disalin), kalau tidak `tsc` gagal.
 
 ## Panduan (muat bila perlu)
 - `guides/data.md`: skema, migrasi, audit, master data

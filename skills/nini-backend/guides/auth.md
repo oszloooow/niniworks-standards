@@ -1,17 +1,47 @@
 # Auth
 
-## Pendaftaran
-- Undangan (default): admin membuat akun; pengguna menerima link sekali pakai, berlaku 24 jam, bisa dikirim ulang. Admin pertama dibuat oleh aplikasi sendiri lewat skrip seed (bukan bagian kit), memakai `createAccount` yang tidak memeriksa pelaku. Jalankan sekali, jangan diekspor sebagai server action. Kirim link undangan ke admin hanya lewat kanal pribadi (chat langsung atau email), dan jangan simpan di log, riwayat shell, atau output CI:
-```ts
-// scripts/seed-admin.ts (jalankan manual di server)
-import { createAccount } from "@/ui/niniworks/auth/server/flows";
-import { auth } from "@/lib/nini-auth"; // instans Better Auth aplikasi
-const { inviteUrl } = await createAccount(auth, { name: "Owner", email: process.env.FIRST_ADMIN_EMAIL!, role: "admin" });
-// Link sekali pakai berisi token: jangan dicetak ke log atau output CI. Cetak hanya di terminal yang Anda pantau langsung.
-console.log(inviteUrl);
-```
+## Pasang di aplikasi
+Templat ada di `src/ui/niniworks/auth/server/` (item `auth-server`); urutan dan isi lengkap di kepala `actions.template.ts`. Ringkas: `db` ke `src/lib/db.ts`, `auth-core` ke `src/lib/auth-core.ts` (`ROLE_RANK`, `ALLOW_REGISTER`, `buildAuth()`, tanpa `server-only`), `nini-auth` ke `src/lib/nini-auth.ts` (`server-only` + `nextCookies`), `actions` ke `src/app/auth-actions.ts`, `session` ke `src/lib/session.ts`, `drizzle.config` ke `drizzle.config.ts`, `seed-admin` ke `scripts/seed-admin.ts`. Env: lihat `data.md`, bagian "Env aplikasi".
 
-- Register publik (dinyalakan per aplikasi): nama, email, password, konfirmasi, persetujuan syarat; aktif setelah OTP email. Peran awal terendah. Email yang sudah terdaftar tidak diberi tahu di layar; pemiliknya dikirimi email. `register` menjawab OK walau SMTP gagal (anti-enumerasi).
+## Kontrak rute (halaman yang wajib dibuat aplikasi)
+| Rute | Isi | Contoh siap salin (repo niniworks-ui) |
+|---|---|---|
+| `/login` | `LoginScreen`; sesudah masuk `router.push(safeNext(next))` | `src/app/login/page.tsx` |
+| `/lupa-password` | `ForgotPasswordScreen` (OTP) | `src/app/lupa-password/page.tsx` |
+| `/buat-password` | `SetPasswordScreen`; token dibaca dari fragmen `#token=` (`location.hash`), TIDAK PERNAH dari query; fragmen dibuang dari alamat sesudah dibaca | `src/app/buat-password/page.tsx` |
+| `/register` | `RegisterScreen`, hanya bila `ALLOW_REGISTER` | `src/app/register/page.tsx` |
+
+Salin berkas itu apa adanya, lalu ganti `demoAuth` (dan `demoGoogle`, `demoOtp`, `demoRoles`) dengan `authClient` dari `src/lib/auth-client.ts`. Link undangan dan reset dari server selalu berbentuk `${APP_URL}/buat-password#token=...`; mengganti nama rute berarti link di email rusak.
+
+## Sesi, penjaga halaman, dan keluar
+- Halaman yang butuh login memanggil `requireUser("/alamat-halaman")` dari `src/lib/session.ts` di komponen server (di dalam `<Suspense>` karena `cacheComponents`). Tanpa sesi, pengguna pindah ke `/login?next=/alamat-halaman`; sesudah masuk, halaman login kembali ke `safeNext(next)` (alamat luar ditolak, jatuh ke `/`). Contoh lengkap di kepala `session.template.ts`.
+- Keluar: server action `logout` di `auth-actions.ts` (hapus sesi dan cookie, lalu ke `/login`). Pakai `<form action={logout}>` di menu akun.
+- Penjaga halaman hanya merapikan alur; setiap server action tetap mengecek sesi dan izin.
+
+## Pendaftaran
+- Undangan (default): admin membuat akun; pengguna menerima link sekali pakai, berlaku 24 jam, bisa dikirim ulang. Admin pertama dibuat lewat skrip seed dari templat `seed-admin.template.ts` (salin ke `scripts/seed-admin.ts`), memakai `createAccount` yang tidak memeriksa pelaku. Jangan diekspor sebagai server action. Jalankan sekali dari root aplikasi (di server: `<app-dir>/current`, tempat `.env` di-symlink):
+```bash
+FIRST_ADMIN_EMAIL=owner@toko.id npx tsx --env-file=.env scripts/seed-admin.ts
+```
+  Skrip membuat auth sendiri lewat `buildAuth()` dari `src/lib/auth-core.ts`, tidak mengimpor `src/lib/nini-auth.ts` (`server-only` dan `better-auth/next-js` tidak bisa dimuat `tsx`), memuat env lewat `--env-file`, dan membungkus semuanya di `main()` (tanpa top-level await). Isi intinya:
+```ts
+import { buildAuth, ROLE_RANK } from "@/lib/auth-core";
+import { pool } from "@/lib/db";
+import { createAccount } from "@/ui/niniworks/auth/server/flows";
+
+async function main() {
+  const email = process.env.FIRST_ADMIN_EMAIL?.trim();
+  if (!email) throw new Error("Isi FIRST_ADMIN_EMAIL");
+  const auth = buildAuth();
+  const { inviteUrl } = await createAccount(auth, { name: "Owner", email, role: ROLE_RANK[ROLE_RANK.length - 1] });
+  await auth.nini.idle(); // tunggu email undangan
+  console.log(inviteUrl);
+}
+main().catch((e) => { console.error("Seed gagal:", e); process.exitCode = 1; }).finally(() => pool.end());
+```
+  Link berisi token: cetak hanya di terminal yang Anda pantau langsung, kirim ke admin lewat kanal pribadi (chat langsung atau email), jangan simpan di log, riwayat shell, atau output CI.
+
+- Register publik (dinyalakan per aplikasi): nama, email, password, konfirmasi, persetujuan syarat; aktif setelah OTP email. Peran awal terendah: `defaultRole: ROLE_RANK[0]` di `auth-core.ts` (`createNiniAuth` menolak `allowRegister` tanpa `defaultRole`). Email yang sudah terdaftar tidak diberi tahu di layar; pemiliknya dikirimi email. `register` menjawab OK walau SMTP gagal (anti-enumerasi).
 - Akun tanpa email (kasir): admin membuat link reset sekali pakai.
 
 ## Login
@@ -32,5 +62,5 @@ console.log(inviteUrl);
 ## Token dan rahasia
 - Link undangan atau reset: 24 jam, sekali pakai. Token di fragmen URL (`#token=`), tidak pernah di query.
 - `BETTER_AUTH_SECRET`: acak 32+ karakter, hanya di `.env`. Mengganti nilainya membatalkan semua OTP tertunda (pengguna minta kode baru).
-- Pembatas percobaan bawaan hanya di memori. WAJIB pasang batas per IP di Nginx atau Cloudflare untuk `/login`, `/register`, `/lupa-password`, `/api/auth`, dan server action.
+- Pembatas percobaan bawaan hanya di memori. WAJIB pasang batas per IP di Nginx atau Cloudflare untuk `/login`, `/register`, `/lupa-password`, `/api/auth`, dan setiap POST ber-header `Next-Action` di halaman mana pun (Next menerima server action yang dikirim ke halaman lain, jadi batas jalur saja bisa dilewati). Templat: `action_zone` di `nini-deploy/templates/nginx.conf` dan aturan `action-per-ip` di `cloudflare-rate-limit.md`.
 - Google login opsional, tidak membuat akun baru.

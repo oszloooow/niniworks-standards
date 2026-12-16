@@ -101,7 +101,7 @@ Dasar (sama di kedua gaya): latar kertas `#fbf8f3`, tinta `#1f1a14`, teks redup 
 ## 6. Akun dan auth
 
 ### Siapa bisa mendaftar
-- **Undangan (default) [usulan]:** admin membuat akun; pengguna menerima link sekali pakai (berlaku 24 jam, bisa dikirim ulang) untuk membuat password. Admin pertama dibuat lewat skrip.
+- **Undangan (default) [usulan]:** admin membuat akun; pengguna menerima link sekali pakai (berlaku 24 jam, bisa dikirim ulang) untuk membuat password. Token link ada di fragmen URL (`/buat-password#token=...`), tidak pernah di query. Admin pertama dibuat lewat skrip.
 - **Register publik (dinyalakan per aplikasi):** nama, email, password, konfirmasi, persetujuan syarat; akun aktif setelah email diverifikasi dengan OTP. Peran awalnya paling rendah. Email yang sudah terdaftar tidak diberi tahu di layar; pemiliknya dikirimi email **[usulan]**.
 
 ### Login
@@ -119,7 +119,7 @@ Tiga langkah, masing-masing satu layar:
 2. Isi OTP.
 3. Isi password baru dan konfirmasinya. Setelah berhasil, semua sesi lama keluar, email pemberitahuan terkirim, dan pengguna diarahkan ke login.
 
-Akun tanpa email (mis. kasir): admin membuat link reset sekali pakai **[usulan]**, seperti yang sudah ada di mebel.
+Akun tanpa email (mis. kasir): admin membuat link reset sekali pakai (`/buat-password#token=...`) **[usulan]**, seperti yang sudah ada di mebel.
 
 ### OTP
 - 6 angka, berlaku 15 menit, maksimal 5 percobaan, sekali pakai, disimpan dalam bentuk hash (mengikuti `MHC-v2`).
@@ -149,7 +149,7 @@ Satu template: logo, judul, isi, satu tombol atau kode, kaki berisi nama aplikas
 | Akun dinonaktifkan / diaktifkan | Admin mengubah status |
 | Notifikasi bisnis | Kerangka umum (mis. menunggu persetujuan); isinya per aplikasi |
 
-- Gagal kirim tidak membatalkan data yang sudah tersimpan; dicatat dan bisa dikirim ulang. OTP register: pengguna diberi tahu gagal. OTP lupa password: jawabannya tetap sama seperti biasa, supaya akun tidak bisa ditebak; kegagalan hanya dicatat **[usulan]**.
+- Gagal kirim tidak membatalkan data yang sudah tersimpan; dicatat dan bisa dikirim ulang. OTP register dan OTP lupa password: jawaban layar tetap sama seperti biasa (register tetap OK walau SMTP gagal), supaya akun tidak bisa ditebak; kegagalan hanya dicatat (`email_failed`) dan pengguna memakai "kirim ulang" **[usulan]**.
 - SMTP belum diatur: di lokal kode muncul di log; di produksi aplikasi menampilkan bahwa email belum aktif.
 - Kode dan password tidak pernah dicatat di log produksi.
 - Notifikasi dalam aplikasi: ikon lonceng dengan daftar dan tanda belum dibaca. Toast hanya untuk hasil aksi barusan.

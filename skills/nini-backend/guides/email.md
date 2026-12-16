@@ -12,7 +12,7 @@ Satu template (`renderEmail`): logo, judul, isi, satu tombol atau kode, kaki ber
 | Notifikasi bisnis | Kerangka umum; isi per aplikasi |
 
 - Gagal kirim tidak membatalkan data yang sudah tersimpan; dicatat dan bisa dikirim ulang.
-- OTP register gagal kirim: pengguna diberi tahu. OTP lupa password gagal kirim: jawaban di layar tetap sama, kegagalan hanya dicatat.
+- OTP register gagal kirim: `register` tetap menjawab OK (layar sama seperti berhasil, supaya email terdaftar tidak bisa ditebak); kegagalan dicatat (`email_failed`) dan pengguna memakai "kirim ulang" di layar verifikasi. OTP lupa password gagal kirim: jawaban di layar juga tetap sama, kegagalan hanya dicatat.
 - SMTP belum diatur: di lokal kode muncul di log; di produksi aplikasi menampilkan bahwa email belum aktif.
 - Kode, password, dan token tidak pernah masuk log produksi.
 - Email tidak berisi kredit Niniworks selain kaki nama aplikasi.

@@ -10,7 +10,7 @@ Salin berkas ini ke root proyek aplikasi Niniworks (atau baca dari repo `niniwor
 ## 1. Cara kerja
 - Pembagian peran: `nini` (PM), `nini-ui`, `nini-backend`, `nini-qa`, `nini-deploy`, `nini-server`. Tanpa alat skill, baca `skills/<nama>/SKILL.md`.
 - Tanya sekali di awal: gaya `pro` atau `fun`, profil `web` atau `kiosk`. Catat di `nini.json`: `{"standard":"2.0.0","profile":"web","gaya":"pro"}`; pasang `data-gaya` di `<html>`.
-- Urutan: desain disetujui, rencana, bangun dengan test, periksa, minta izin deploy. Kerja belum selesai sebelum `npx tsc --noEmit`, `npm test`, `npm run build`, dan `scripts/nini-check` (repo `niniworks-standards`, keluar 0) hijau.
+- Urutan: desain disetujui, rencana, bangun dengan test, periksa, minta izin deploy. Kerja belum selesai sebelum `npx tsc --noEmit`, `npm test`, `npm run build`, dan `scripts/nini-check` (repo `niniworks-standards`, keluar 0) hijau. Dari skill terpasang jalurnya `<folder skill nini-qa>/../../scripts/nini-check`, mis. `~/.claude/skills/nini-qa/../../scripts/nini-check --json .`.
 - Verifikasi data dan kode nyata sebelum menyetujui usulan; bantah dengan bukti bila bentrok, lalu ikuti keputusan pemilik.
 
 ## 2. Aturan keselamatan
