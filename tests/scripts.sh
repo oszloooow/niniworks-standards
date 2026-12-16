@@ -314,7 +314,7 @@ mig "ALTER TABLE a RENAME TO b;\n"
 assert "RENAME TO (tabel) memblokir" test "$RC" -ne 0
 mig "DROP DATABASE x;\n"
 assert "DROP DATABASE memblokir" test "$RC" -ne 0
-mig "-- DROP TABLE a;\n/* TRUNCATE b;\n DELETE FROM c; */\nINSERT INTO t VALUES ('DROP TABLE x; -- bukan');\nALTER TABLE a ADD COLUMN y int;\nCREATE TABLE b (id int);\n--> statement-breakpoint\nCREATE INDEX i ON b (id);\n"
+mig "-- DROP TABLE a;\n/* TRUNCATE b;\n DELETE FROM c; */\nINSERT INTO t (note) VALUES ('DROP TABLE x; -- bukan');\nALTER TABLE a ADD COLUMN y int;\nCREATE TABLE b (id int);\n--> statement-breakpoint\nCREATE INDEX i ON b (id);\n"
 assert "berkas jinak (komentar, string, ADD COLUMN) lolos" test "$RC" -eq 0
 setup; echo 'export default defineConfig({ out: "./db/migrations" })' >"$T/src/drizzle.config.ts"; mkdir -p "$T/src/db/migrations"; echo "DROP TABLE users;" >"$T/src/db/migrations/0002.sql"; IN="$YD"; dep
 assert "folder migrasi dibaca dari drizzle.config (out)" test "$RC" -ne 0

@@ -99,7 +99,9 @@ pick_rollback_target() {
 # Berkas dipecah dulu di penanda "--> statement-breakpoint" (persis seperti drizzle-kit), lalu tiap potongan
 # di-tokenisasi: komentar dibuang, isi string dan nama berkutip diganti penanda, dollar-quote dikenali.
 sql_scan() {
-  LC_ALL=C awk '
+  # PostgreSQL mengakhiri komentar -- juga pada CR sendirian, sedangkan awk hanya memecah baris di LF:
+  # semua CR (termasuk CRLF) dijadikan LF sebelum dipindai.
+  LC_ALL=C tr '\r' '\n' | LC_ALL=C awk '
   function isid(c) { return c ~ /[A-Za-z_]/ || c > "\177" }
   function isidc(c) { return c ~ /[A-Za-z0-9_$]/ || c > "\177" }
   function tok(v) { T[++nt] = v }
@@ -125,9 +127,33 @@ sql_scan() {
     for (; k <= nt; k++) { if (T[k] == "(") d++; else if (T[k] == ")") { d--; if (d == 0) return k } }
     return 0
   }
+  # Panggilan fungsi: nama diikuti "(". Hanya now() dan gen_random_uuid() (tanpa skema) yang diizinkan;
+  # CURRENT_TIMESTAMP(n), nama tipe, dan tipe setelah "::" bukan panggilan.
+  function is_call(k) {
+    if (T[k + 1] != "(" || !word(k)) return 0
+    if (T[k - 1] == ":") return 0
+    if (T[k] ~ /^(CHARACTER|VARYING|VARCHAR|CHAR|NUMERIC|DECIMAL|TIMESTAMP|TIME|BIT|INTERVAL)$/) return 0
+    if ((T[k] == "NOW" || T[k] == "GEN_RANDOM_UUID" || T[k] == "CURRENT_TIMESTAMP") && T[k - 1] != ".") return 0
+    return 1
+  }
+  # Ekspresi DEFAULT atau GENERATED pada ADD kolom dijalankan atas baris yang sudah ada.
+  function default_calls(s, f,   k, on, d) {
+    on = 0; d = 0
+    for (k = s; k <= f; k++) {
+      if (T[k] == "(") d++
+      else if (T[k] == ")") d--
+      if (d == 0 && T[k] ~ /^(REFERENCES|CHECK|CONSTRAINT|UNIQUE|PRIMARY|COLLATE)$/) on = 0
+      if (T[k] == "DEFAULT" || T[k] == "GENERATED") { on = 1; continue }
+      if (on && T[k] != "AS" && T[k] != "ALWAYS" && is_call(k)) return 1
+    }
+    return 0
+  }
   function action(s, f, only_constraint) {
     if (only_constraint) return T[s] == "ADD" && T[s + 1] == "CONSTRAINT" && f > s + 1
-    if (T[s] == "ADD") return f > s
+    if (T[s] == "ADD") {
+      if (T[s + 1] ~ /^(CONSTRAINT|PRIMARY|UNIQUE|FOREIGN|CHECK|EXCLUDE)$/) return f > s
+      return f > s && !default_calls(s, f)
+    }
     if (T[s] != "ALTER") return 0
     s++; if (T[s] == "COLUMN") s++
     if (!word(s)) return 0
@@ -181,7 +207,30 @@ sql_scan() {
       return k > nt
     }
     if (T[2] == "INDEX" || (T[2] == "UNIQUE" && T[3] == "INDEX")) return 1
-    return T[2] == "TYPE" || T[2] == "SEQUENCE" || T[2] == "SCHEMA" || T[2] == "EXTENSION"
+    return T[2] == "TYPE" || T[2] == "SEQUENCE" || T[2] == "SCHEMA"
+  }
+  # Hanya INSERT INTO t (kolom) VALUES (...)[, (...)] [ON CONFLICT ... DO NOTHING], tanpa panggilan fungsi.
+  function insert_values(   k, e, j) {
+    k = name(3); if (!k) return 0
+    k = close_at(k); if (!k) return 0
+    if (T[k + 1] != "VALUES") return 0
+    k += 2
+    while (1) {
+      e = close_at(k); if (!e) return 0
+      for (j = k + 1; j < e; j++) {
+        if (T[j] ~ /^(SELECT|WITH|DELETE|UPDATE|TRUNCATE|DROP|ALTER)$/) return 0
+        if (is_call(j)) return 0
+      }
+      k = e + 1
+      if (T[k] != ",") break
+      k++
+    }
+    if (k > nt) return 1
+    if (T[k] != "ON" || T[k + 1] != "CONFLICT") return 0
+    k += 2
+    if (T[k] == "(") { k = close_at(k); if (!k) return 0; k++ }
+    else if (T[k] == "ON" && T[k + 1] == "CONSTRAINT") k = name(k + 2)
+    return k && T[k] == "DO" && T[k + 1] == "NOTHING" && k + 1 == nt
   }
   function safe(   k) {
     if (bad) return 0
@@ -189,10 +238,7 @@ sql_scan() {
     if (T[1] == "ALTER" && T[2] == "TABLE") return alter_table(1, nt, 0)
     if (T[1] == "ALTER" && T[2] == "TYPE") { k = name(3); return k && T[k] == "ADD" && T[k+1] == "VALUE" }
     if (T[1] == "COMMENT" && T[2] == "ON") return 1
-    if (T[1] == "INSERT" && T[2] == "INTO") {
-      for (k = 3; k <= nt; k++) if (T[k] == "DELETE" || T[k] == "UPDATE" || T[k] == "TRUNCATE" || T[k] == "DROP" || T[k] == "ALTER") return 0
-      return 1
-    }
+    if (T[1] == "INSERT" && T[2] == "INTO") return insert_values()
     if (T[1] == "DO") return do_block()
     return 0
   }
@@ -314,6 +360,9 @@ drizzle_out_dir() {
   for cfg in "$dir"/drizzle.config.ts "$dir"/drizzle.config.js "$dir"/drizzle.config.mjs "$dir"/drizzle.config.cjs "$dir"/drizzle.config.json; do
     [ -f "$cfg" ] || continue
     flat="$(js_strip_comments "$cfg")"
+    if printf '%s\n' "$flat" | grep -qE "\[[[:space:]]*[\"'\`]out[\"'\`][[:space:]]*\]"; then
+      die "out di $(basename "$cfg") ditulis sebagai kunci terhitung; harus out: berupa string polos."
+    fi
     keys="$(printf '%s\n' "$flat" | grep -oE "$key" || true)"
     vals="$(printf '%s\n' "$flat" | grep -oE "$key[[:space:]]*$lit[[:space:]]*([,}]|\$)" || true)"
     nk="$(printf '%s' "$keys" | grep -c . || true)"
