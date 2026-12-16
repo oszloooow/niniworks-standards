@@ -3,7 +3,8 @@
 #
 # Pemakaian: rollback.sh <app-dir> [--to <nama-rilis>] [--yes] [--dry-run]
 # Tujuan bawaan: rilis .last-good (dicatat deploy setelah health lolos), atau rilis layak terbaru
-# yang lebih tua dari current. Rilis bertanda .failed atau tanpa build .next tidak dipilih.
+# yang lebih tua dari current. Rilis bertanda .failed, .rolled-back (pernah ditinggalkan lewat rollback),
+# atau tanpa build .next tidak dipilih otomatis (.rolled-back masih boleh lewat --to).
 # Tidak menyentuh database. Tidak memakai sudo, tidak mencetak rahasia, tracing dimatikan.
 set -euo pipefail
 set +x
@@ -65,15 +66,45 @@ fi
 confirm_word "rollback"
 acquire_lock "$APP/shared/.nini.lock"
 
+# Penanda: rilis yang ditinggalkan diberi .rolled-back (tidak dipilih otomatis lagi, --to tetap boleh);
+# tujuan yang gagal (pm2 atau health) diberi .failed agar rollback berikutnya tidak memilihnya lagi.
+mark_failed() { touch "$APP/releases/$TO/.failed" 2>/dev/null || true; }
+mark_ok() { rm -f "$APP/releases/$TO/.rolled-back"; write_last_good "$APP" "$TO"; }
+# Sinyal (SSH putus, Ctrl-C, kill) setelah symlink diganti: rollback tetap diselesaikan (pm2 reload, health)
+# dan hasilnya dicatat, supaya tidak tertinggal rilis yang belum diperiksa tanpa penanda.
+SWAPPED=0
+on_signal() {
+  local sig="$1" code="$2"
+  trap '' HUP INT TERM PIPE
+  set +e
+  [ "$sig" = HUP ] && exec >>"$APP/shared/deploy-recover.log" 2>&1
+  if [ "$SWAPPED" -eq 1 ]; then
+    say "$(date '+%Y-%m-%d %H:%M:%S') rollback ke $TO dihentikan sinyal $sig setelah symlink diganti; pm2 reload dan health tetap diperiksa."
+    if pm2_reload "$APP" "$PM2_APP" && health_check "$HURL"; then
+      mark_ok; say "Rollback ke $TO sehat dan dicatat sebagai last-good."
+    else
+      mark_failed; say "Rollback ke $TO TIDAK sehat dan ditandai .failed. Periksa pm2 logs dan beri tahu pemilik."
+    fi
+  fi
+  exit "$code"
+}
+trap 'on_signal HUP 129' HUP
+trap 'on_signal INT 130' INT
+trap 'on_signal TERM 143' TERM
+
+[ -d "$APP/releases/$CUR" ] && touch "$APP/releases/$CUR/.rolled-back"
+SWAPPED=1
 swap_link "$APP" "releases/$TO"
 if ! pm2_reload "$APP" "$PM2_APP"; then
-  say "pm2 reload GAGAL setelah rollback ke $TO. Periksa pm2 logs dan beri tahu pemilik."
+  mark_failed
+  say "pm2 reload GAGAL setelah rollback ke $TO (ditandai .failed). Periksa pm2 logs dan beri tahu pemilik."
   exit 1
 fi
 if health_check "$HURL"; then
-  write_last_good "$APP" "$TO"
+  mark_ok
   say "Rollback selesai: current sekarang $TO. Catat penyebab dan beri tahu pemilik."
 else
-  say "Health GAGAL setelah rollback ke $TO. Periksa log (pm2 logs) dan beri tahu pemilik; coba rilis yang lebih lama dengan --to."
+  mark_failed
+  say "Health GAGAL setelah rollback ke $TO (ditandai .failed). Periksa log (pm2 logs) dan beri tahu pemilik; jalankan rollback lagi untuk rilis yang lebih lama, atau pilih dengan --to."
   exit 1
 fi

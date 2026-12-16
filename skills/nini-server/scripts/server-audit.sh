@@ -2,7 +2,8 @@
 # Audit server, HANYA MEMBACA. Tidak mengubah apa pun, tidak memakai sudo, tidak mencetak isi rahasia.
 #
 # Pemakaian: server-audit.sh
-# Lingkungan opsional: AUDIT_AUTH_LOG (default /var/log/auth.log), AUDIT_CERT (jalur sertifikat PEM).
+# Lingkungan opsional: AUDIT_AUTH_LOG (default /var/log/auth.log), AUDIT_CERT (satu jalur sertifikat PEM),
+# AUDIT_CERT_GLOBS (pola dipisah spasi; bawaan /etc/letsencrypt/live/*/fullchain.pem /etc/ssl/cloudflare/*.pem).
 # Perintah yang butuh root dilewati dengan catatan; jalankan skrip ini sebagai root sendiri bila perlu
 # (misalnya lewat sudo oleh pemilik), skripnya sendiri tidak pernah menaikkan hak.
 set -euo pipefail
@@ -92,26 +93,41 @@ else
 fi
 
 head1 "Sertifikat"
-CERT="${AUDIT_CERT:-}"
-if [ -z "$CERT" ]; then
-  # Utamakan sertifikat situs; lewati CA origin-pull Cloudflare (itu bukan sertifikat situs).
-  for g in ${AUDIT_CERT_GLOBS:-/etc/letsencrypt/live/*/fullchain.pem /etc/ssl/cloudflare/*.pem}; do
+# Semua sertifikat situs diperiksa (satu aplikasi = satu sertifikat). Pola di AUDIT_CERT_GLOBS dipisah
+# spasi dan di-glob SEKALI (nullglob), jadi nama berkas berspasi tetap utuh dan pola tanpa hasil diabaikan.
+# CA origin-pull Cloudflare dilewati (itu bukan sertifikat situs).
+CERTS=()
+if [ -n "${AUDIT_CERT:-}" ]; then
+  CERTS=("$AUDIT_CERT")
+else
+  read -r -a CERT_PATS <<<"${AUDIT_CERT_GLOBS:-/etc/letsencrypt/live/*/fullchain.pem /etc/ssl/cloudflare/*.pem}"
+  shopt -s nullglob
+  for g in "${CERT_PATS[@]}"; do
+    # shellcheck disable=SC2206 # glob disengaja; hasil glob tidak dipecah ulang
     for c in $g; do
       [ -f "$c" ] || continue
       case "$(basename "$c")" in *origin-pull*|*origin_pull*) continue ;; esac
-      CERT="$c"; break 2
+      CERTS+=("$c")
     done
   done
+  shopt -u nullglob
 fi
-if [ -n "$CERT" ] && [ -f "$CERT" ] && have openssl; then
-  openssl x509 -enddate -noout -in "$CERT" 2>/dev/null | sed 's/^/  /' || true
-  if openssl x509 -checkend 2592000 -noout -in "$CERT" >/dev/null 2>&1; then
-    say "  berlaku lebih dari 30 hari"
-  else
-    say "  PERHATIAN: berlaku kurang dari 30 hari atau sudah lewat"
-  fi
-else
-  skip "sertifikat tidak ditemukan; atur AUDIT_CERT"
+NCERT=0
+if have openssl; then
+  for c in ${CERTS[@]+"${CERTS[@]}"}; do
+    [ -f "$c" ] || continue
+    NCERT=$((NCERT+1))
+    say "  $c"
+    openssl x509 -enddate -noout -in "$c" 2>/dev/null | sed 's/^/    /' || true
+    if openssl x509 -checkend 2592000 -noout -in "$c" >/dev/null 2>&1; then
+      say "    berlaku lebih dari 30 hari"
+    else
+      say "    PERHATIAN: berlaku kurang dari 30 hari atau sudah lewat"
+    fi
+  done
+fi
+if [ "$NCERT" -eq 0 ]; then
+  if have openssl; then skip "sertifikat tidak ditemukan; atur AUDIT_CERT atau AUDIT_CERT_GLOBS"; else skip "openssl tidak tersedia"; fi
 fi
 
 head1 "Login gagal (SSH)"

@@ -119,7 +119,12 @@ app_shared_dir() {
 
 # Kunci bersama deploy, rollback, dan restore: satu folder (mkdir atomik) berisi pid.
 LOCK_DIR=""
-release_lock() { [ -n "$LOCK_DIR" ] && rm -rf "$LOCK_DIR"; LOCK_DIR=""; }
+# Hanya hapus kunci yang masih milik proses ini (pid sama). Bila kunci sudah diambil alih proses lain
+# (misalnya dianggap basi), kunci baru itu tidak ikut terhapus.
+release_lock() {
+  if [ -n "$LOCK_DIR" ] && [ "$(cat "$LOCK_DIR/pid" 2>/dev/null || true)" = "$$" ]; then rm -rf "$LOCK_DIR"; fi
+  LOCK_DIR=""
+}
 file_age() {
   local m now
   m="$(stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0)"
@@ -146,7 +151,8 @@ acquire_lock() {
     # (proses lain sudah mengambil alih di antaranya), kembalikan dan menyerah.
     if mv "$dir" "$dir.stale.$$" 2>/dev/null; then
       if [ "$(cat "$dir.stale.$$/pid" 2>/dev/null || true)" != "$pid" ]; then
-        mv "$dir.stale.$$" "$dir" 2>/dev/null || true
+        # Kembalikan hanya bila jalurnya masih kosong (mv ke folder yang ada akan memasukkannya ke dalamnya).
+        [ -e "$dir" ] || mv "$dir.stale.$$" "$dir" 2>/dev/null || true
         lock_busy "kunci direbut proses lain" "$dir"
       fi
       rm -rf "$dir.stale.$$"

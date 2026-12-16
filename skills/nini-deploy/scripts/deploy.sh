@@ -132,6 +132,32 @@ confirm_word "deploy"
 acquire_lock "$APP/shared/.nini.lock"
 analyze_release
 
+# Sinyal (SSH putus = HUP, Ctrl-C = INT, kill = TERM) diperlakukan seperti kegagalan pada tahap itu:
+# setelah symlink diganti, rollback otomatis yang sama (recover) dijalankan sebelum keluar. Pada HUP
+# terminal sudah hilang, jadi keluaran dialihkan ke shared/deploy-recover.log.
+PHASE=prep
+on_signal() {
+  local sig="$1" code="$2"
+  trap '' HUP INT TERM PIPE
+  set +e
+  if [ "$sig" = HUP ]; then
+    exec >>"$APP/shared/deploy-recover.log" 2>&1
+    say "$(date '+%Y-%m-%d %H:%M:%S') deploy $RELNAME: koneksi putus (HUP) pada tahap $PHASE."
+  fi
+  case "$PHASE" in
+    swapped) say "Deploy dihentikan sinyal $sig setelah symlink diganti; rollback otomatis dijalankan."; recover ;;
+    done) [ "$(last_good "$APP")" = "$RELNAME" ] || write_last_good "$APP" "$RELNAME" ;;
+    migrate)
+      touch "$REL/.failed"
+      say "Deploy dihentikan sinyal $sig saat migrasi. current tidak berubah. Bila migrasi sempat berjalan sebagian, pulihkan dari ${LATEST:-cadangan di backups/} lewat restore.sh (butuh izin eksplisit)." ;;
+    *) [ -d "$REL" ] && touch "$REL/.failed"; say "Deploy dihentikan sinyal $sig sebelum symlink diganti. current tidak berubah." ;;
+  esac
+  exit "$code"
+}
+trap 'on_signal HUP 129' HUP
+trap 'on_signal INT 130' INT
+trap 'on_signal TERM 143' TERM
+
 # --- eksekusi ---
 mkdir -p "$APP/releases" "$APP/backups"
 mkdir "$REL" 2>/dev/null || die "rilis $RELNAME sudah ada (deploy beruntun dalam satu detik). Tunggu sebentar lalu ulangi."
@@ -153,6 +179,7 @@ say "  cadangan: $LATEST"
 say "  restore : bash $HERE/../../nini-server/scripts/restore.sh --env-file '$ENVF' --file '$LATEST' --dir '$APP/backups'"
 
 say "[3/6] migrasi"
+PHASE=migrate
 if ! (cd "$REL" && DATABASE_URL="$(env_get "$ENVF" DATABASE_URL)" npm run db:migrate); then
   say "Migrasi gagal. current tidak berubah. Bila migrasi sempat berjalan sebagian, pulihkan dari cadangan di atas (butuh izin eksplisit)."
   touch "$REL/.failed"
@@ -161,6 +188,11 @@ fi
 
 # Dipanggil bila apa pun gagal setelah symlink diganti.
 recover() {
+  # Pemulihan tidak boleh terputus: sinyal berikutnya diabaikan, dan galat tulis ke terminal yang
+  # sudah putus tidak menghentikan langkah berikutnya.
+  trap '' HUP INT TERM PIPE
+  set +e
+  PHASE=recovering
   touch "$REL/.failed"
   if [ -n "$PREV_DIR" ] && [ -d "$PREV_DIR" ]; then
     say "Mengembalikan symlink ke rilis sebelumnya (rollback otomatis): $PREV"
@@ -181,6 +213,7 @@ recover() {
 }
 
 say "[4/6] ganti symlink current"
+PHASE=swapped
 swap_link "$APP" "releases/$RELNAME"
 say "[5/6] pm2 reload"
 if ! pm2_reload "$APP" "$PM2_APP"; then
@@ -194,6 +227,7 @@ if ! health_check "$HURL"; then
   recover
   exit 1
 fi
+PHASE=done
 say "Health sehat. Deploy selesai: $RELNAME"
 OLD_LG="$(last_good "$APP")"
 write_last_good "$APP" "$RELNAME"

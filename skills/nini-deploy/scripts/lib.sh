@@ -72,6 +72,9 @@ releases_desc() {
 }
 # Rilis layak dikembalikan: folder ada, punya build .next, tidak bertanda .failed.
 release_ok() { [ -d "$1/releases/$2/.next" ] && [ ! -e "$1/releases/$2/.failed" ]; }
+# Pilihan OTOMATIS juga melewati rilis yang pernah ditinggalkan lewat rollback (.rolled-back);
+# --to tetap boleh memilihnya secara sengaja.
+auto_release_ok() { release_ok "$1" "$2" && [ ! -e "$1/releases/$2/.rolled-back" ]; }
 last_good() {
   local v
   v="$(cat "$1/shared/.last-good" 2>/dev/null || true)"
@@ -96,11 +99,11 @@ write_last_good() {
 pick_rollback_target() {
   local app="$1" cur="$2" lg r
   lg="$(last_good "$app")"
-  if [ -n "$lg" ] && [ "$lg" != "$cur" ] && release_ok "$app" "$lg"; then
+  if [ -n "$lg" ] && [ "$lg" != "$cur" ] && auto_release_ok "$app" "$lg"; then
     printf '%s' "$lg"; return 0
   fi
   while IFS= read -r r; do
-    if [ "$r" \< "$cur" ] && release_ok "$app" "$r"; then printf '%s' "$r"; return 0; fi
+    if [ "$r" \< "$cur" ] && auto_release_ok "$app" "$r"; then printf '%s' "$r"; return 0; fi
   done < <(releases_desc "$app")
   return 1
 }
