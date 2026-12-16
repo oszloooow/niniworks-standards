@@ -816,10 +816,28 @@ assert "zones: kunci batas server action dari map \$request_method" grep -q '^ma
 assert "zones: hanya POST yang dihitung, termasuk multipart tanpa Next-Action" bash -c "B=\$(awk '/^map \\\$request_method/,/^}/' '$NZ'); echo \"\$B\" | grep -qE 'default[[:space:]]+\"\";' && echo \"\$B\" | grep -qE 'POST[[:space:]]+\\\$binary_remote_addr;'"
 assert "zones: limit_req_zone action_zone memakai kunci map" grep -qE '^limit_req_zone \$nini_action_key zone=action_zone:10m rate=60r/m;' "$NZ"
 assert "nginx: /api/ (webhook) tidak kena batas POST, hanya yang ber-header Next-Action" bash -c "B=\$(awk '/location \/api\/ \{/,/\}/' '$N'); echo \"\$B\" | grep -q 'zone=api_action_zone' && ! echo \"\$B\" | grep -q 'zone=action_zone'"
-assert "zones: api_action_zone berkunci header Next-Action" bash -c "grep -q '^map \$http_next_action \$nini_api_action_key' '$NZ' && grep -q '^limit_req_zone \$nini_api_action_key zone=api_action_zone' '$NZ'"
+assert "zones: api_action_zone berkunci Next-Action ATAU POST multipart" bash -c "grep -q '^map \$http_next_action \$nini_next_action' '$NZ' && grep -qF 'map \"\$nini_next_action:\$request_method:\$content_type\" \$nini_api_action_key' '$NZ' && grep -q '^limit_req_zone \$nini_api_action_key zone=api_action_zone' '$NZ'"
+# Tiru pencocokan map nginx (regex berurutan, ~* tanpa beda huruf) untuk kunci /api/.
+apikey() { # string-sumber -> 0 bila dihitung
+  awk '/^map "\$nini_next_action/,/^}/' "$NZ" | perl -e '
+    my $s = shift; while (<STDIN>) { if (/^\s*"(~\*?)(.*)"\s+\$binary_remote_addr;/) { my ($m, $re) = ($1, $2);
+      if ($m eq "~*" ? $s =~ /$re/i : $s =~ /$re/) { exit 0 } } } exit 1' "$1"
+}
+if command -v perl >/dev/null 2>&1; then
+  assert "map /api/: POST ber-header Next-Action dihitung" apikey 'A:POST:application/json'
+  assert "map /api/: POST multipart tanpa header dihitung" apikey ':POST:multipart/form-data; boundary=x'
+  assert "map /api/: POST Multipart (huruf besar) dihitung" apikey ':POST:Multipart/Form-Data; boundary=x'
+  assert_not "map /api/: webhook JSON tidak dihitung" apikey ':POST:application/json'
+  assert_not "map /api/: webhook form-urlencoded tidak dihitung" apikey ':POST:application/x-www-form-urlencoded'
+  assert_not "map /api/: GET multipart tidak dihitung" apikey ':GET:multipart/form-data'
+  assert_not "map /api/: content-type berisi titik dua tidak menipu" apikey ':POST:text/plain:A:'
+else
+  echo "SKIP perl tidak ada: tiruan map /api/ dilewati"
+fi
 assert "nginx: location / dibatasi zona action_zone" bash -c "awk '/location \/ \{/,/\}/' '$N' | grep -q 'limit_req zone=action_zone'"
 assert "nginx: halaman auth tetap memakai auth_zone dan juga action_zone" bash -c "grep -A3 'location ~ \^/(login' '$N' | grep -q 'zone=action_zone'"
-assert "cloudflare: aturan POST di luar /api/" grep -qF 'http.request.method eq "POST" and not starts_with(http.request.uri.path, "/api/")' "$CF"
+assert "cloudflare: aturan POST di luar /api/" grep -qF 'not starts_with(http.request.uri.path, "/api/")' "$CF"
+assert "cloudflare: POST multipart atau ber-header next-action di /api/ juga dihitung" bash -c "grep -F 'action-per-ip' -A4 '$CF' | grep -F 'multipart/form-data' | grep -qF '\"next-action\"'"
 assert "cloudflare dan nginx menyebut alasan angka batas server action" bash -c "grep -qi 'simpan' '$CF' && grep -qi 'simpan' '$NZ'"
 
 echo; [ "$FAILS" -eq 0 ] && echo "SKRIP: SEMUA LULUS" || { echo "SKRIP: $FAILS GAGAL"; exit 1; }
