@@ -61,7 +61,19 @@ releases_desc() {
 }
 # Rilis layak dikembalikan: folder ada, punya build .next, tidak bertanda .failed.
 release_ok() { [ -d "$1/releases/$2/.next" ] && [ ! -e "$1/releases/$2/.failed" ]; }
-last_good() { cat "$1/shared/.last-good" 2>/dev/null || true; }
+last_good() {
+  local v
+  v="$(cat "$1/shared/.last-good" 2>/dev/null || true)"
+  if valid_release_name "$v"; then printf '%s' "$v"; fi
+}
+# HEALTH_URL (bila diatur) harus memakai PORT yang sama dengan .env.
+check_health_url_port() {
+  local url="$1" port="$2" hp hport
+  [ -n "$url" ] || return 0
+  hp="${url#*://}"; hp="${hp%%/*}"
+  case "$hp" in *:*) hport="${hp##*:}" ;; *) hport="" ;; esac
+  [ "$hport" = "$port" ] || die "port di HEALTH_URL ($hport) tidak sama dengan PORT di .env ($port)."
+}
 write_last_good() {
   local app="$1" name="$2" tmp
   tmp="$app/shared/.last-good.tmp.$$"

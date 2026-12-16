@@ -49,11 +49,7 @@ PORT="$(env_get "$ENVF" PORT)"
 [ -n "$PORT" ] || die "PORT tidak ada di $ENVF. Isi PORT=<angka> (satu sumber untuk PM2, Nginx, dan health check)."
 case "$PORT" in *[!0-9]*) die "PORT di $ENVF harus angka" ;; esac
 HURL="${HEALTH_URL:-http://127.0.0.1:$PORT/api/health}"
-if [ -n "${HEALTH_URL:-}" ]; then
-  hp="${HEALTH_URL#*://}"; hp="${hp%%/*}"
-  case "$hp" in *:*) hport="${hp##*:}" ;; *) hport="" ;; esac
-  [ "$hport" = "$PORT" ] || die "port di HEALTH_URL ($hport) tidak sama dengan PORT di $ENVF ($PORT)."
-fi
+check_health_url_port "${HEALTH_URL:-}" "$PORT"
 if [ -f "$APP/ecosystem.config.js" ]; then
   for lit in $(grep -oE '(PORT[[:space:]]*[=:][[:space:]]*|-p[[:space:]]+)[0-9]{2,5}' "$APP/ecosystem.config.js" | grep -oE '[0-9]+$' || true); do
     [ "$lit" = "$PORT" ] || die "ecosystem.config.js memuat port $lit yang beda dari PORT=$PORT di .env. Pakai templat (PORT dibaca dari .env)."

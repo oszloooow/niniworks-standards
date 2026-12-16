@@ -47,6 +47,7 @@ fi
 
 PORT="$(env_get "$ENVF" PORT 2>/dev/null || true)"
 [ -n "$PORT" ] || die "PORT tidak ada di $ENVF."
+check_health_url_port "${HEALTH_URL:-}" "$PORT"
 HURL="${HEALTH_URL:-http://127.0.0.1:$PORT/api/health}"
 
 say "Rencana rollback"

@@ -27,10 +27,11 @@ PM2_HOME_DIR="${PM2_HOME:-${HOME:-}/.pm2}"
 if [ "$(id -u)" = "0" ]; then
   say "  PERHATIAN: dijalankan sebagai root; daftar PM2 per pengguna, jadi yang tampil milik root, bukan pengguna aplikasi."
 fi
-if have pm2 && { [ -S "$PM2_HOME_DIR/rpc.sock" ] || [ -e "$PM2_HOME_DIR/rpc.sock" ]; }; then
+PM2_PID="$(cat "$PM2_HOME_DIR/pm2.pid" 2>/dev/null || true)"
+if have pm2 && [ -e "$PM2_HOME_DIR/rpc.sock" ] && [ -n "$PM2_PID" ] && kill -0 "$PM2_PID" 2>/dev/null; then
   pm2 status 2>&1 | sed 's/^/  /' || true
 else
-  say "  daemon tidak aktif untuk pengguna ini (audit tidak menjalankannya; pm2 ls akan memulai daemon)."
+  say "  daemon tidak aktif untuk pengguna ini (pid di pm2.pid mati atau rpc.sock basi; audit tidak menjalankannya karena pm2 ls akan memulai daemon)."
 fi
 
 head1 "Nginx"
@@ -93,8 +94,13 @@ fi
 head1 "Sertifikat"
 CERT="${AUDIT_CERT:-}"
 if [ -z "$CERT" ]; then
-  for c in /etc/letsencrypt/live/*/fullchain.pem /etc/ssl/cloudflare/*.pem; do
-    [ -f "$c" ] && { CERT="$c"; break; }
+  # Utamakan sertifikat situs; lewati CA origin-pull Cloudflare (itu bukan sertifikat situs).
+  for g in ${AUDIT_CERT_GLOBS:-/etc/letsencrypt/live/*/fullchain.pem /etc/ssl/cloudflare/*.pem}; do
+    for c in $g; do
+      [ -f "$c" ] || continue
+      case "$(basename "$c")" in *origin-pull*|*origin_pull*) continue ;; esac
+      CERT="$c"; break 2
+    done
   done
 fi
 if [ -n "$CERT" ] && [ -f "$CERT" ] && have openssl; then
