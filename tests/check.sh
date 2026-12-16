@@ -92,8 +92,8 @@ check "uji pemeriksa (tests/nini-check.sh)" "bash '$REPO/tests/nini-check.sh' >/
 # (b) health route
 check "nini-backend punya potongan /api/health" "grep -rq 'SELECT 1' '$REPO/skills/nini-backend/guides' && grep -rq '503' '$REPO/skills/nini-backend/guides'"
 check "deploy.md menyebut asal route health" "grep -q 'nini-backend' '$REPO/skills/nini-deploy/guides/deploy.md' && grep -q 'api/health' '$REPO/skills/nini-deploy/guides/deploy.md'"
-# (c) garis besar
-check "deploy dan insiden menandai garis besar (Tugas 13)" "grep -q 'garis besar' '$REPO/skills/nini-deploy/guides/deploy.md' && grep -q 'Tugas 13' '$REPO/skills/nini-deploy/guides/deploy.md' && grep -q 'Tugas 13' '$REPO/skills/nini-server/guides/pantau.md'"
+# (c) panduan menunjuk skrip nyata
+check "panduan menunjuk skrip nyata" "grep -q 'scripts/deploy.sh\|deploy.sh' '$REPO/skills/nini-deploy/guides/deploy.md' && grep -q 'server-audit.sh' '$REPO/skills/nini-server/guides/pantau.md' && grep -q 'backup.sh' '$REPO/skills/nini-server/guides/backup-restore.md' && grep -q 'rollback.sh' '$REPO/skills/nini-deploy/guides/rollback.md'"
 check "nini-server punya panduan hardening [usulan]" "grep -q 'usulan' '$REPO/skills/nini-server/guides/hardening.md' && grep -q 'guides/hardening.md' '$REPO/skills/nini-server/SKILL.md'"
 # minor
 check "nini-backend tidak menyebut ulang email di pasang" "! grep -q 'dan \`email\`' '$REPO/skills/nini-backend/SKILL.md'"
@@ -106,5 +106,12 @@ check "hardening: izinkan port SSH sebelum ufw enable" "grep -q 'izinkan port SS
 check "hardening: urutan bernomor" "grep -q '^1\\. ' '$REPO/skills/nini-server/guides/hardening.md' && grep -q '^5\\. ' '$REPO/skills/nini-server/guides/hardening.md'"
 check "contoh seed: kanal pribadi, tidak di log atau CI" "grep -q 'kanal pribadi' '$REPO/skills/nini-backend/guides/auth.md' && grep -q 'CI' '$REPO/skills/nini-backend/guides/auth.md'"
 check "potongan health memuat sql select 1" "grep -rqF 'sql\`select 1\`' '$REPO/skills/nini-backend/guides/data.md'"
+
+# --- Skrip deploy dan server (Tugas 13) ---
+bash "$REPO/tests/scripts.sh" >"$H/scripts.out" 2>&1; rc=$?
+check "tests/scripts.sh lulus (skrip deploy dan server)" "[ $rc -eq 0 ]"
+[ $rc -eq 0 ] || grep '^FAIL' "$H/scripts.out" | head
+check "tidak ada 'Tugas 13' tersisa di panduan" "! grep -rq 'Tugas 13' '$REPO/skills'"
+check "tidak ada 'garis besar' tersisa di panduan deploy dan server" "! grep -rqi 'garis besar' '$REPO/skills/nini-deploy' '$REPO/skills/nini-server'"
 
 echo; [ $FAILS -eq 0 ] && echo "SEMUA LULUS" || { echo "$FAILS GAGAL"; exit 1; }

@@ -1,6 +1,6 @@
 # Pantau
 
-Garis besar, perintah lengkap ada di `scripts/` (Tugas 13). Sampai ada, jalankan perintah baca saja yang disebut di sini.
+Skrip: `skills/nini-server/scripts/server-audit.sh` (hanya membaca: disk, memori, PM2, `nginx -t`, port, ufw, fail2ban, pembaruan keamanan, sertifikat, jumlah login gagal; tanpa perubahan, tanpa sudo). Perintah yang butuh root dilewati dengan catatan; pemilik yang menjalankannya bila perlu. Atur `AUDIT_CERT` dan `AUDIT_AUTH_LOG` bila lokasinya berbeda.
 
 Periksa (hanya baca):
 - Daftar aplikasi dan port (`pm2 ls`); catat di `~/.config/niniworks/server.md`. Aplikasi bind `127.0.0.1`.

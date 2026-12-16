@@ -1,6 +1,6 @@
 # Hardening server **[usulan]**
 
-Garis besar; perintah lengkap ada di `scripts/` (Tugas 13). Setiap perubahan minta izin eksplisit.
+Catatan, bukan skrip: tidak ada skrip yang mengubah SSH atau firewall. Perintahnya dijalankan pemilik server sendiri, satu per satu. Setiap perubahan minta izin eksplisit. Setelahnya jalankan `scripts/server-audit.sh` untuk memeriksa hasilnya.
 
 - fail2ban: tahan IP yang berulang gagal SSH.
 - Pembaruan keamanan otomatis aktif, sertifikat diperbarui otomatis.

@@ -1,6 +1,6 @@
 # Aplikasi mati
 
-Garis besar, perintah lengkap ada di `scripts/` (Tugas 13).
+Mulai dari `skills/nini-server/scripts/server-audit.sh` (hanya baca) untuk gambaran cepat; langkah perbaikan di bawah tetap minta izin.
 
 Urutan (tahap baca dulu):
 1. `pm2 ls` dan `GET /api/health`: mati, restart berulang, atau health gagal?
