@@ -103,7 +103,7 @@ yang sama atau baris tepat di atasnya. Pengecualian tetap dilaporkan, tidak dise
 Tanpa alasan, pengecualian ditolak. Rahasia (kunci, token, .env) tidak pernah bisa
 dikecualikan; hanya di dalam folder test/tests/fixture/fixtures boleh memakai
 "nini-fixture-ignore: alasan", dan itu pun dilaporkan.
-Yang dilewati (folder diabaikan, berkas biner, berkas besar) dicantumkan di bagian "Dilewati".
+Yang dilewati (folder diabaikan, symlink di dalam folder, berkas biner, berkas besar) dicantumkan di bagian "Dilewati".
 HELP
         exit 0 ;;
       -*) echo "Opsi tidak dikenal: $arg (lihat --help)" >&2; exit 2 ;;
@@ -131,11 +131,16 @@ unset c
 TOKEN_CORE='ghp_[A-Za-z0-9]{30,}|gho_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|sk_live_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|eyJ[A-Za-z0-9_-]{15,}\.eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{10,}'
 QTOK='token|access_token|refresh_token|api_key|apikey|otp|password|secret'
 # Samarkan nilai rahasia: pola token, nilai setelah ?token= dan sejenisnya, argumen searchParams.set.
+# Nilai query: boleh diawali kutip (juga \" ter-escape), harus memuat huruf/angka
+# (jadi "?token=." di akhir kalimat tidak disamarkan). Nilai yang disambung sebagai
+# string berikutnya ("?token=" + "X") juga disamarkan; variabel ("?token=" + t) tidak.
+QVAL="[^&\"'\\\\ \`)}#]"
 mask() {
   local out
   out="$(printf '%s' "$1" | sed -E \
     -e "s/(^|[^A-Za-z0-9])($TOKEN_CORE)/\\1***/g" \
-    -e "s/([?&]($QTOK)=)[^&\"' \`)}#]+/\\1***/g" \
+    -e "s/([?&]($QTOK)=)\\\\*[\"'\`][[:space:]]*\\+[[:space:]]*[\"'\`][^\"'\`]*/\\1***/g" \
+    -e "s/([?&]($QTOK)=)(\\\\*[\"'\`])?$QVAL*[A-Za-z0-9]$QVAL*/\\1***/g" \
     -e "s/((set|append)\\([[:space:]]*[\"'\`]($QTOK)[\"'\`][[:space:]]*,[[:space:]]*)[^)]*/\\1***/g")"
   case "$out" in *URLSearchParams*) out="$(printf '%s' "$out" | sed -E "s/(($QTOK)[\"']?[[:space:]]*[:=][[:space:]]*)[^,})]*/\\1***/g")" ;; esac
   printf '%s' "$out"
@@ -187,7 +192,7 @@ find_ignore() { # berkas n teks penanda
   IGN=none; REASON=""
   case "$text" in *"$mark"*) src="$text" ;; esac
   if [ -z "$src" ] && [ "$n" -gt 1 ]; then
-    prev="$(sed -n "$((n-1))p" "$f")"
+    prev="$(sed -n "$((n-1))p" "$f" | LC_ALL=C tr -d '\000')"
     case "$prev" in *"$mark"*)
       if printf '%s' "$prev" | grep -qE '^[[:space:]]*(//|/\*|\{/\*|<!--|#|\*)'; then src="$prev"; fi ;;
     esac
@@ -232,7 +237,7 @@ scan() { # berkas rel aturan pesan pola
     [ -z "$hit" ] && continue
     n="${hit%%:*}"; text="${hit#*:}"
     report "$f" "$rel" "$n" "$rule" "$msg" "$text"
-  done < <(grep -nE -- "$pat" "$f" 2>/dev/null)
+  done < <(LC_ALL=C grep -naE -- "$pat" "$f" 2>/dev/null)
 }
 
 # Hapus komentar (// di awal atau setelah spasi, /* */, <!-- -->) tanpa mengubah nomor baris.
@@ -254,6 +259,15 @@ strip_comments() {
     print out }' "$1"
 }
 
+# Byte NUL: bash tidak bisa menyimpannya dan grep menganggap berkasnya biner
+# ("Binary file ... matches" merusak nomor baris dan JSON). Baca salinan tanpa NUL;
+# nomor baris tetap sama karena NUL bukan akhir baris.
+has_nul() { [ "$(LC_ALL=C tr -dc '\000' < "$1" 2>/dev/null | head -c 1 | wc -c | tr -d ' ')" != 0 ]; }
+src_for() { # berkas -> SRC
+  SRC="$1"
+  if has_nul "$1"; then SRC="$TMP/nul"; LC_ALL=C tr -d '\000' < "$1" > "$SRC"; fi
+}
+
 # ---------- daftar berkas ----------
 PRUNE=( -mindepth 1 \( -name node_modules -o -name .next -o -name out -o -name .git -o -name dist -o -name build -o -name coverage -o -name test-results -o -name .superpowers -o -path '*/public/r' \) -prune )
 MAXSTYLE=1048576
@@ -263,6 +277,10 @@ while IFS= read -r -d '' d; do
   recS "${d#"$ROOT"/}" "folder diabaikan (node_modules, .next, out, .git, dist, build, coverage, test-results, .superpowers, public/r)"
 done < <(find -H "$ROOT" "${PRUNE[@]}" -print0)
 NOPRUNE=( -mindepth 1 \( -name node_modules -o -name .next -o -name out -o -name .git -o -name dist -o -name build -o -name coverage -o -name test-results -o -name .superpowers -o -path '*/public/r' \) -prune -o )
+# Symlink di dalam folder tidak diikuti (bisa menunjuk ke luar proyek); dicantumkan, tidak disembunyikan.
+while IFS= read -r -d '' l; do
+  recS "${l#"$ROOT"/}" "symlink di dalam folder: tidak diikuti, isinya tidak diperiksa"
+done < <(find -H "$ROOT" "${NOPRUNE[@]}" -type l -print0)
 
 # ---------- 1. nini.json ----------
 NJ="$ROOT/nini.json"
@@ -310,8 +328,9 @@ color_ok() { # teks: masih warna setelah menyingkirkan jangkar href/url(#)?
 while IFS= read -r -d '' f; do
   rel="${f#"$ROOT"/}"
   base="${f##*/}"
+  src_for "$f"; g="$SRC"
   # Query token berlaku di mana saja (termasuk kit); aturan gaya tidak untuk kit dan tokens.css.
-  scan "$f" "$rel" query-token "Token di query string. Taruh token di path atau badan permintaan, bukan di ?token=." "$QUERY_RE"
+  scan "$g" "$rel" query-token "Token di query string. Taruh token di path atau badan permintaan, bukan di ?token=." "$QUERY_RE"
   case "/$rel" in
     */ui/niniworks/*)
       kd="${rel%%ui/niniworks/*}ui/niniworks"
@@ -326,41 +345,43 @@ while IFS= read -r -d '' f; do
   while IFS= read -r hit; do
     [ -z "$hit" ] && continue
     color_ok "${hit#*:}" || continue
-    report "$f" "$rel" "${hit%%:*}" raw-color "Warna hex di luar token (juga rgb() dan hsl()). Pakai variabel warna dari tokens.css (var(--...))." "${hit#*:}"
-  done < <(grep -nE -- "$COLOR_CAND" "$f" 2>/dev/null)
-  scan "$f" "$rel" raw-password-input "Input password buatan sendiri. Pakai PasswordInput (tombol lihat, anti salin ke log)." \
+    report "$g" "$rel" "${hit%%:*}" raw-color "Warna hex di luar token (juga rgb() dan hsl()). Pakai variabel warna dari tokens.css (var(--...))." "${hit#*:}"
+  done < <(LC_ALL=C grep -naE -- "$COLOR_CAND" "$g" 2>/dev/null)
+  scan "$g" "$rel" raw-password-input "Input password buatan sendiri. Pakai PasswordInput (tombol lihat, anti salin ke log)." \
     'type[=:][[:space:]]*(\{[^}]*)?.password.'
   MONEY_SEEN=" "
   while IFS= read -r hit; do
     [ -z "$hit" ] && continue
     MONEY_SEEN="$MONEY_SEEN${hit%%:*} "
-    report "$f" "$rel" "${hit%%:*}" raw-money-input "Input uang atau desimal buatan sendiri. Pakai MoneyInput atau DecimalInput." "${hit#*:}"
-  done < <(grep -nE 'inputMode[=:][[:space:]]*\{?.decimal' "$f" 2>/dev/null)
+    report "$g" "$rel" "${hit%%:*}" raw-money-input "Input uang atau desimal buatan sendiri. Pakai MoneyInput atau DecimalInput." "${hit#*:}"
+  done < <(LC_ALL=C grep -naE 'inputMode[=:][[:space:]]*\{?.decimal' "$g" 2>/dev/null)
   while IFS= read -r hit; do
     [ -z "$hit" ] && continue
     case "$MONEY_SEEN" in *" ${hit%%:*} "*) continue ;; esac
-    report "$f" "$rel" "${hit%%:*}" raw-money-input "Input uang atau desimal buatan sendiri. Pakai MoneyInput atau DecimalInput." "${hit#*:}"
-  done < <(grep -nE 'type=.number.' "$f" 2>/dev/null | grep -iE '(harga|price|amount|nominal|rupiah|biaya|total)')
-  scan "$f" "$rel" raw-button "Tombol buatan sendiri. Pakai Button atau buttonClass dari kit." '<button([[:space:]>]|$)'
+    report "$g" "$rel" "${hit%%:*}" raw-money-input "Input uang atau desimal buatan sendiri. Pakai MoneyInput atau DecimalInput." "${hit#*:}"
+  done < <(LC_ALL=C grep -naE 'type=.number.' "$g" 2>/dev/null | grep -iE '(harga|price|amount|nominal|rupiah|biaya|total)')
+  scan "$g" "$rel" raw-button "Tombol buatan sendiri. Pakai Button atau buttonClass dari kit." '<button([[:space:]>]|$)'
   while IFS= read -r hit; do
     [ -z "$hit" ] && continue
     n="${hit%%:*}"; text="${hit#*:}"
     if printf '%s' "$text" | grep -qE '<input[[:space:]]*$'; then
-      sed -n "$((n+1)),$((n+6))p" "$f" | grep -qE 'type=.(hidden|checkbox|radio|file|range|password)|inputMode=.decimal' && continue
+      sed -n "$((n+1)),$((n+6))p" "$g" | grep -qE 'type=.(hidden|checkbox|radio|file|range|password)|inputMode=.decimal' && continue
     fi
-    report "$f" "$rel" "$n" raw-input "Input buatan sendiri. Pakai Input, Textarea, Select, Checkbox, atau Switch dari kit." "$text"
-  done < <(grep -nE '<input([[:space:]/>]|$)' "$f" 2>/dev/null | grep -vE 'type=.(hidden|checkbox|radio|file|range|password)|inputMode=.decimal|type[=:][[:space:]]*\{[^}]*password')
+    report "$g" "$rel" "$n" raw-input "Input buatan sendiri. Pakai Input, Textarea, Select, Checkbox, atau Switch dari kit." "$text"
+  done < <(LC_ALL=C grep -naE '<input([[:space:]/>]|$)' "$g" 2>/dev/null | grep -vE 'type=.(hidden|checkbox|radio|file|range|password)|inputMode=.decimal|type[=:][[:space:]]*\{[^}]*password')
 done < <(find -H "$ROOT" "${NOPRUNE[@]}" -type f \( -iname '*.ts' -o -iname '*.tsx' -o -iname '*.js' -o -iname '*.jsx' -o -iname '*.mjs' -o -iname '*.cjs' -o -iname '*.mts' -o -iname '*.cts' -o -iname '*.css' -o -iname '*.scss' -o -iname '*.html' -o -iname '*.vue' -o -iname '*.svelte' \) -print0)
 
 # ---------- 3. data-gaya pada <html> (komentar diabaikan) ----------
 found_html=0
+# <html> utuh (bukan <htmlfoo>), data-gaya utuh (bukan data-gayanya atau xdata-gaya).
+HTML_OPEN='<html([[:space:]>/]|$)'
 while IFS= read -r -d '' f; do
-  strip_comments "$f" > "$TMP/strip" 2>/dev/null
-  grep -q '<html' "$TMP/strip" || continue
+  src_for "$f"; strip_comments "$SRC" > "$TMP/strip" 2>/dev/null
+  grep -qaE "$HTML_OPEN" "$TMP/strip" || continue
   found_html=1
   rel="${f#"$ROOT"/}"
-  if ! tr '\n' ' ' < "$TMP/strip" | grep -oE '<html([^>]|=>)*>?' | grep -q 'data-gaya'; then
-    n="$(grep -n '<html' "$TMP/strip" | head -1 | cut -d: -f1)"; text="$(sed -n "${n}p" "$f")"
+  if ! tr '\n' ' ' < "$TMP/strip" | grep -oaE '<html([[:space:]/]([^>]|=>)*)?>?' | grep -qaE '(^|[[:space:]])data-gaya([[:space:]]*=|[[:space:]/>]|$)'; then
+    n="$(grep -naE "$HTML_OPEN" "$TMP/strip" | head -1 | cut -d: -f1)"; text="$(sed -n "${n}p" "$f" | tr -d '\000')"
     report "$f" "$rel" "$n" data-gaya "Elemen <html> tanpa data-gaya. Pasang data-gaya=\"pro\" atau \"fun\" pada <html> (readGaya(nini)); tanpa itu token gaya tidak berlaku." "$text"
   fi
 done < <(find -H "$ROOT" "${NOPRUNE[@]}" -type f \( -name 'layout.tsx' -o -name 'layout.jsx' -o -name 'layout.js' -o -name 'index.html' \) -print0)
@@ -384,15 +405,17 @@ while IFS= read -r -d '' f; do
   [ -s "$f" ] || continue
   if is_real_env "$base"; then recS "$rel" ".env lokal: isinya tidak dibaca, hanya status git-nya diperiksa (secret-env)"; continue; fi
   case "$base" in package-lock.json|pnpm-lock.yaml|yarn.lock|bun.lock|*.tsbuildinfo|*.min.js) recS "$rel" "berkas kunci atau hasil build: tidak diperiksa isinya"; continue ;; esac
-  if ! grep -qI . "$f" 2>/dev/null; then recS "$rel" "berkas biner: tidak diperiksa"; continue; fi
+  # Byte NUL tidak menyembunyikan rahasia: berkas biner tetap dipindai pola rahasianya (tanpa NUL).
+  src_for "$f"
+  [ "$SRC" != "$f" ] && recS "$rel" "berkas biner (berisi byte NUL): hanya pola rahasia yang diperiksa (NUL dibuang)"
   while IFS= read -r hit; do
     [ -z "$hit" ] && continue
-    report_secret "$f" "$rel" "${hit%%:*}" secret-key "Kunci privat ada di berkas. Cabut kunci itu, simpan di luar repo, dan jangan di-commit." "${hit#*:}"
-  done < <(grep -nIE -- "$KEY_RE" "$f" 2>/dev/null)
+    report_secret "$SRC" "$rel" "${hit%%:*}" secret-key "Kunci privat ada di berkas. Cabut kunci itu, simpan di luar repo, dan jangan di-commit." "${hit#*:}"
+  done < <(LC_ALL=C grep -naE -- "$KEY_RE" "$SRC" 2>/dev/null)
   while IFS= read -r hit; do
     [ -z "$hit" ] && continue
-    report_secret "$f" "$rel" "${hit%%:*}" secret-token "Pola token atau kunci API ada di berkas. Cabut token itu dan pindahkan ke .env." "${hit#*:}"
-  done < <(grep -nIE -- "$TOKEN_RE" "$f" 2>/dev/null)
+    report_secret "$SRC" "$rel" "${hit%%:*}" secret-token "Pola token atau kunci API ada di berkas. Cabut token itu dan pindahkan ke .env." "${hit#*:}"
+  done < <(LC_ALL=C grep -naE -- "$TOKEN_RE" "$SRC" 2>/dev/null)
 done < <(find -H "$ROOT" "${NOPRUNE[@]}" -type f -print0)
 
 # .env: tidak boleh dilacak git, dan harus diabaikan git
