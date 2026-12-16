@@ -63,7 +63,12 @@ case "$n" in
     [ -n "${FAKE_PGDUMP_FAIL:-}" ] && exit 1
     echo PGDMP-fake >"$f" ;;
   pg_restore)
-    if [ "${1:-}" = "--list" ]; then head -c5 "$2" | grep -q PGDMP || exit 1; echo "; archive list"; else echo "-- sql"; fi ;;
+    if [ "${1:-}" = "--list" ]; then head -c5 "$2" | grep -q PGDMP || exit 1; echo "; archive list"
+    else
+      pgenv
+      if [ -n "${FAKE_PGRESTORE_FAIL:-}" ]; then echo "pg_restore: error: boom" >&2; exit 1; fi
+      echo "-- sql"
+    fi ;;
   psql) pgenv; cat >/dev/null ;;
   sudo) exit 99 ;;
   sleep) exit 0 ;;
@@ -103,7 +108,7 @@ setup() {
   chmod 600 "$T/app/shared/.env"
   ln -s "releases/$REL0" "$T/app/current"
   : >"$T/calls.log"
-  unset FAKE_BRANCH FAKE_DIRTY FAKE_CURL FAKE_PGDUMP_FAIL FAKE_MIGRATE_RC FAKE_PM2_FAIL FAKE_HOLD NINI_BACKUP_HOOK HEALTH_URL
+  unset FAKE_BRANCH FAKE_DIRTY FAKE_CURL FAKE_PGDUMP_FAIL FAKE_MIGRATE_RC FAKE_PM2_FAIL FAKE_PGRESTORE_FAIL FAKE_HOLD NINI_BACKUP_HOOK HEALTH_URL
   IN=""
 }
 run() {
@@ -147,6 +152,7 @@ assert "deploy dry-run: current tidak berubah" test "$(cur)" = "releases/$REL0"
 assert "deploy dry-run: tidak ada rilis baru" test "$(rel_n)" = "1"
 assert_not "deploy dry-run: tidak memanggil pm2, npm, pg_dump, curl" grep -qE '^(pm2|npm|pg_dump|curl) ' "$T/calls.log"
 assert "deploy dry-run: tanpa kunci tertinggal" test ! -e "$T/app/shared/.nini.lock"
+assert "deploy dry-run: rencana menjelaskan deploy pertama (pm2 stop, bukan symlink)" bash -c "grep -qi 'pm2 stop' '$T/out'"
 setup; dep --dry-run
 assert "deploy --dry-run diterima (tanpa efek)" bash -c "[ $RC -eq 0 ] && [ \"\$(readlink '$T/app/current')\" = 'releases/$REL0' ]"
 setup; IN="$YD"; dep --dry-run --yes
@@ -215,6 +221,16 @@ assert "URL soket unix (?host=) dipecah ke PGHOST" bash -c "[ $RC -eq 0 ] && gre
 setup; printf 'DATABASE_URL=postgres://u3@[::1]:6543/d3\n' >"$T/app/shared/.env"; chmod 600 "$T/app/shared/.env"
 run bash "$S/backup.sh" --env-file "$T/app/shared/.env" --dir "$T/bk" --yes
 assert "URL tanpa sandi dan host IPv6 diparse, tanpa PASSFILE" bash -c "[ $RC -eq 0 ] && grep -q 'PGHOST=::1 PGPORT=6543 PGUSER=u3 PGDATABASE=d3' '$T/calls.log' && ! grep -q PASSFILE '$T/calls.log'"
+setup; { echo 'DATABASE_URL=postgresql://u2@/db?host=/sock&port=5433'; echo PORT=3100; } >"$T/app/shared/.env"; chmod 600 "$T/app/shared/.env"
+run bash "$S/backup.sh" --env-file "$T/app/shared/.env" --dir "$T/bk" --yes
+assert "query port= dipakai (tidak jatuh ke klaster bawaan)" bash -c "[ $RC -eq 0 ] && grep -q 'PGHOST=/sock PGPORT=5433 PGUSER=u2 PGDATABASE=db' '$T/calls.log'"
+setup; { echo 'DATABASE_URL=postgresql://x@h1/d1?user=u9&dbname=d9&password=q%40w&sslmode=disable'; echo PORT=3100; } >"$T/app/shared/.env"; chmod 600 "$T/app/shared/.env"
+run bash "$S/backup.sh" --env-file "$T/app/shared/.env" --dir "$T/bk" --yes
+assert "query user=, dbname=, password=, sslmode= didukung" bash -c "[ $RC -eq 0 ] && grep -q 'PGHOST=h1 PGPORT= PGUSER=u9 PGDATABASE=d9 PGSSLMODE=disable' '$T/calls.log' && grep -q PASSFILE_MODE=600 '$T/calls.log'"
+assert "password di query tidak tercetak" bash -c "! grep -q 'q@w\|q%40w' '$T/out' && ! grep -q 'q@w\|q%40w' '$T/calls.log'"
+setup; { echo 'DATABASE_URL=postgresql://u@h/d?schema=public'; echo PORT=3100; } >"$T/app/shared/.env"; chmod 600 "$T/app/shared/.env"
+run bash "$S/backup.sh" --env-file "$T/app/shared/.env" --dir "$T/bk" --yes
+assert "kunci query tak dikenal ditolak dengan menyebut nama kuncinya" bash -c "[ $RC -ne 0 ] && grep -q 'schema' '$T/out' && ! grep -q '^pg_dump' '$T/calls.log'"
 setup; run bash -x "$S/backup.sh" --env-file "$T/app/shared/.env" --dir "$T/bk" --yes
 assert "bash -x tidak membocorkan sandi" no_secret
 
@@ -270,6 +286,43 @@ assert "DROP/DELETE hanya di komentar SQL tidak memblokir" test "$RC" -eq 0
 setup; echo "TRUNCATE a;" >"$T/src/drizzle/0002.sql"; rm -rf "$T/app/releases/$REL0/drizzle"; IN="$YD"; dep
 assert "tanpa drizzle di rilis sebelumnya: semua migrasi dipindai" test "$RC" -ne 0
 
+# 8b. pemindaian migrasi: bypass komentar/string harus tetap terblokir
+mig() { setup; printf '%b' "$1" >"$T/src/drizzle/0002.sql"; IN="$YD"; dep; }
+mig "INSERT INTO t VALUES ('a--b'); DROP TABLE users;\n"
+assert "bypass: '--' di dalam string lalu DROP" test "$RC" -ne 0
+mig "INSERT INTO t VALUES ('/*');\nDROP TABLE users;\n"
+assert "bypass: '/*' di dalam string lalu DROP di baris berikut" test "$RC" -ne 0
+mig "DROP\nTABLE users;\n"
+assert "bypass: DROP dan TABLE beda baris" test "$RC" -ne 0
+mig "DROP/**/TABLE users;\n"
+assert "bypass: DROP/**/TABLE" test "$RC" -ne 0
+mig "SELECT 'belum selesai;\nDROP TABLE x;\n"
+assert "string tak tertutup dianggap merusak" test "$RC" -ne 0
+mig "SELECT 1; /* komentar tak tertutup\n"
+assert "komentar tak tertutup dianggap merusak" test "$RC" -ne 0
+mig "DO \$\$ BEGIN DROP TABLE x; END \$\$;\n"
+assert "DROP di dalam badan dollar-quoted terdeteksi" test "$RC" -ne 0
+mig "DELETE FROM users;\n"
+assert "DELETE FROM tanpa WHERE memblokir" test "$RC" -ne 0
+mig "ALTER TABLE a ALTER COLUMN x TYPE bigint;\n"
+assert "ALTER COLUMN TYPE memblokir" test "$RC" -ne 0
+mig "ALTER TABLE a ALTER COLUMN x SET DATA TYPE text;\n"
+assert "ALTER COLUMN SET DATA TYPE memblokir" test "$RC" -ne 0
+mig "ALTER TABLE a RENAME COLUMN x TO y;\n"
+assert "RENAME COLUMN memblokir" test "$RC" -ne 0
+mig "ALTER TABLE a RENAME TO b;\n"
+assert "RENAME TO (tabel) memblokir" test "$RC" -ne 0
+mig "DROP DATABASE x;\n"
+assert "DROP DATABASE memblokir" test "$RC" -ne 0
+mig "-- DROP TABLE a;\n/* TRUNCATE b;\n DELETE FROM c; */\nINSERT INTO t VALUES ('DROP TABLE x; -- bukan');\nDELETE FROM t WHERE id = 1;\nALTER TABLE a ADD COLUMN y int;\nCREATE TABLE b (id int);\n--> statement-breakpoint\nCREATE INDEX i ON b (id);\n"
+assert "berkas jinak (komentar, string, DELETE ber-WHERE, ADD COLUMN) lolos" test "$RC" -eq 0
+setup; echo 'export default defineConfig({ out: "./db/migrations" })' >"$T/src/drizzle.config.ts"; mkdir -p "$T/src/db/migrations"; echo "DROP TABLE users;" >"$T/src/db/migrations/0002.sql"; IN="$YD"; dep
+assert "folder migrasi dibaca dari drizzle.config (out)" test "$RC" -ne 0
+setup; echo 'export default defineConfig({ out: "./db/migrations" })' >"$T/src/drizzle.config.ts"; IN="$YD"; dep
+assert "drizzle.config ada tetapi folder migrasi tidak ada di commit: gagal keras dan jelas" bash -c "[ $RC -ne 0 ] && grep -q 'db/migrations' '$T/out'"
+setup; echo 'export default defineConfig({ out: "../../etc" })' >"$T/src/drizzle.config.ts"; IN="$YD"; dep
+assert "out di drizzle.config yang keluar dari repo ditolak" test "$RC" -ne 0
+
 # ---------- 9. pemangkasan rilis ----------
 setup; for i in 1 2 3 4; do mkdir -p "$T/app/releases/2023010${i}000000-r$i"; done
 mkdir -p "$T/app/releases/20230105000000-with space"
@@ -298,12 +351,22 @@ IN="rollback
 assert "rollback serentak dengan deploy ditolak" bash -c "[ $RC -ne 0 ] && grep -qi 'sedang berjalan' '$T/out'"
 mkdir -p "$T/bk"; echo PGDMP-fake >"$T/bk/db-20240101-000000.dump"; IN="restore
 "; run bash "$S/restore.sh" --env-file "$T/app/shared/.env" --file "$T/bk/db-20240101-000000.dump" --dir "$T/bk" --yes
-assert "restore serentak dengan deploy ditolak" bash -c "[ $RC -ne 0 ] && grep -qi 'sedang berjalan' '$T/out' && ! grep -q '^psql' '$T/calls.log'"
+assert "restore serentak dengan deploy ditolak" bash -c "[ $RC -ne 0 ] && grep -qi 'sedang berjalan' '$T/out' && ! grep -q '^pg_restore --single' '$T/calls.log'"
+ln -s "$T/app/shared/.env" "$T/link.env"; IN="restore
+"; run bash "$S/restore.sh" --env-file "$T/link.env" --file "$T/bk/db-20240101-000000.dump" --dir "$T/bk" --yes
+assert "restore lewat symlink --env-file tetap terblokir kunci deploy (lock di folder aplikasi)" bash -c "[ $RC -ne 0 ] && grep -qi 'sedang berjalan' '$T/out' && ! grep -q '^pg_restore --single' '$T/calls.log'"
 rm -f "$T/hold"; wait "$APID"; ARC=$?
 assert "deploy pertama tetap selesai sukses" test "$ARC" -eq 0
 assert "hanya satu rilis baru dibuat (3 = lama + older + baru)" test "$(rel_n)" = "3"
 setup; mkdir -p "$T/app/shared/.nini.lock"; echo 999999 >"$T/app/shared/.nini.lock/pid"; IN="$YD"; dep --yes
 assert "kunci basi (PID mati) diambil alih dengan peringatan" bash -c "[ $RC -eq 0 ] && grep -qi 'kedaluwarsa' '$T/out'"
+
+setup; mkdir -p "$T/app/shared/.nini.lock"; IN="$YD"; dep --yes
+assert "kunci baru tanpa pid (baru dibuat) dianggap hidup, bukan basi" bash -c "[ $RC -ne 0 ] && grep -qi 'sedang berjalan' '$T/out' && [ -d '$T/app/shared/.nini.lock' ]"
+assert "pesan penolakan kunci menjelaskan cara menghapus dengan aman" bash -c "grep -q 'rm -rf' '$T/out' && grep -qi 'ps -p' '$T/out'"
+setup; mkdir -p "$T/app/shared/.nini.lock"; touch -t 202001010000 "$T/app/shared/.nini.lock"; IN="$YD"; dep --yes
+assert "kunci lama tanpa pid dianggap basi dan diambil alih" bash -c "[ $RC -eq 0 ] && grep -qi 'kedaluwarsa' '$T/out'"
+assert "deploy: analisis PREV dan pemindaian migrasi diulang SETELAH kunci diambil" bash -c "awk '/acquire_lock/{a=NR} /^analyze_release$/{n++; if (a && NR>a) after=1} END{exit !(n>=2 && after)}' '$D/deploy.sh'"
 
 # ---------- 11. rollback.sh dan I3 ----------
 mkrel() { mkdir -p "$T/app/releases/$1/.next"; }
@@ -350,6 +413,13 @@ assert "rollback --to rilis bertanda .failed ditolak" bash -c "[ $RC -ne 0 ] && 
 IN="rollback
 "; run bash "$D/rollback.sh" "$T/app" --to "$REL0" --yes
 assert "rollback --to rilis valid berhasil" bash -c "[ $RC -eq 0 ] && [ \"\$(readlink '$T/app/current')\" = 'releases/$REL0' ]"
+setup; mkrel 20240202000000-new; ln -sfn releases/20240202000000-new "$T/app/current"; echo "../../etc" >"$T/app/shared/.last-good"
+run bash "$D/rollback.sh" "$T/app"
+assert "rollback mengabaikan .last-good yang bukan nama rilis valid" bash -c "[ $RC -eq 0 ] && grep -q 'ke       : $REL0' '$T/out'"
+export HEALTH_URL="http://127.0.0.1:3000/api/health"; IN="rollback
+"; run bash "$D/rollback.sh" "$T/app" --yes
+assert "rollback menolak HEALTH_URL dengan port beda dari .env" bash -c "[ $RC -ne 0 ] && [ \"\$(readlink '$T/app/current')\" = 'releases/20240202000000-new' ]"
+unset HEALTH_URL
 setup; mkrel 20240202000000-new; ln -sfn releases/20240202000000-new "$T/app/current"; run bash "$D/rollback.sh" "$T/app" --dry-run
 assert "rollback --dry-run diterima" test "$RC" -eq 0
 
@@ -417,30 +487,36 @@ assert "backup menolak .env izin longgar" test "$RC" -ne 0
 RS() { run bash "$S/restore.sh" --env-file "$T/app/shared/.env" --file "$T/bk/db-20240101-000000.dump" --dir "$T/bk" "$@"; }
 setup; mkdir -p "$T/bk"; echo PGDMP-fake >"$T/bk/db-20240101-000000.dump"
 RS
-assert "restore dry-run: tidak mengubah, mencetak rencana" bash -c "[ $RC -eq 0 ] && grep -q DRY-RUN '$T/out' && ! grep -q '^psql' '$T/calls.log'"
+assert "restore dry-run: tidak mengubah, mencetak rencana" bash -c "[ $RC -eq 0 ] && grep -q DRY-RUN '$T/out' && ! grep -q '^pg_restore --single' '$T/calls.log'"
 assert "restore: mencetak host dan nama database yang akan ditimpa, tanpa sandi" bash -c "grep -q '127.0.0.1' '$T/out' && grep -q 'app_prod' '$T/out' && ! grep -q PLANTED '$T/out'"
 RS --dry-run
 assert "restore --dry-run diterima" test "$RC" -eq 0
 IN=""; RS --yes
-assert "restore --yes tanpa konfirmasi ditolak" bash -c "[ $RC -ne 0 ] && ! grep -q '^psql' '$T/calls.log'"
+assert "restore --yes tanpa konfirmasi ditolak" bash -c "[ $RC -ne 0 ] && ! grep -q '^pg_restore --single' '$T/calls.log'"
 IN="restore
 "; RS --yes
-P="$(lineno '^pg_dump')"; R="$(lineno '^psql')"
+P="$(lineno '^pg_dump')"; R="$(lineno '^pg_restore --single')"
 assert "restore: snapshot kondisi sekarang sebelum memulihkan" bash -c "[ $RC -eq 0 ] && [ -n '$P' ] && [ -n '$R' ] && [ '$P' -lt '$R' ] && ls '$T'/bk/pre-restore-*.dump"
-assert "restore: psql satu transaksi (-1) dengan ON_ERROR_STOP" called '^psql .*-1.*ON_ERROR_STOP=1'
-assert "restore: psql menerima variabel PG* terpisah" called 'pgenv: PGHOST=127.0.0.1 PGPORT=5432 PGUSER=dbuser PGDATABASE=app_prod'
+assert "restore: pg_restore --single-transaction --exit-on-error --clean --if-exists --no-owner -d <db>" called '^pg_restore --single-transaction --exit-on-error --clean --if-exists --no-owner -d app_prod '
+assert "restore: tidak memakai psql sama sekali" bash -c "! grep -q '^psql' '$T/calls.log'"
+assert_not "restore.sh: tanpa pipe ke psql" grep -nE '^[^#]*\|[[:space:]]*psql' "$S/restore.sh"
+assert "restore: pg_restore menerima variabel PG* terpisah (juga untuk snapshot)" test "$(ncalls 'pgenv: PGHOST=127.0.0.1 PGPORT=5432 PGUSER=dbuser PGDATABASE=app_prod')" -ge 2
 assert "restore: PASSFILE benar" called 'PASSFILE_OK'
 assert "restore: mencetak jalur snapshot untuk kembali" out_has "pre-restore"
 assert "restore: tidak mencetak rahasia" no_secret
+setup; mkdir -p "$T/bk"; echo PGDMP-fake >"$T/bk/db-20240101-000000.dump"; export FAKE_PGRESTORE_FAIL=1; IN="restore
+"; RS --yes
+assert "restore: pg_restore gagal keluar non-nol dengan pesan menunjuk snapshot pre-restore" bash -c "[ $RC -ne 0 ] && grep -q 'pre-restore-' '$T/out' && grep -qi 'snapshot' '$T/out' && ! grep -qi 'restore selesai' '$T/out'"
+assert "restore: pg_restore gagal tidak mencetak rahasia" no_secret
 setup; mkdir -p "$T/bk"; echo PGDMP-fake >"$T/bk/db-20240101-000000.dump"; export FAKE_PGDUMP_FAIL=1; IN="restore
 "; RS --yes
-assert "restore: snapshot gagal membatalkan restore" bash -c "[ $RC -ne 0 ] && ! grep -q '^psql' '$T/calls.log'"
+assert "restore: snapshot gagal membatalkan restore" bash -c "[ $RC -ne 0 ] && ! grep -q '^pg_restore --single' '$T/calls.log'"
 setup; mkdir -p "$T/bk"; echo PGDMP-fake >"$T/bk/db-20240101-000000.dump"; printf '#!/bin/sh\nexit 1\n' >"$T/hookfail.sh"; chmod +x "$T/hookfail.sh"; export NINI_BACKUP_HOOK="$T/hookfail.sh"; IN="restore
 "; RS --yes
-assert "restore: kait luar server gagal (exit 2) tidak membatalkan, tapi memperingatkan" bash -c "[ $RC -eq 0 ] && grep -q 'PERINGATAN' '$T/out' && grep -q '^psql' '$T/calls.log'"
+assert "restore: kait luar server gagal (exit 2) tidak membatalkan, tapi memperingatkan" bash -c "[ $RC -eq 0 ] && grep -q 'PERINGATAN' '$T/out' && grep -q '^pg_restore --single' '$T/calls.log'"
 setup; mkdir -p "$T/bk"; echo garbage >"$T/bk/db-20240101-000000.dump"; IN="restore
 "; RS --yes
-assert "restore: berkas rusak ditolak sebelum menyentuh apa pun" bash -c "[ $RC -ne 0 ] && ! grep -q '^psql' '$T/calls.log' && ! grep -q '^pg_dump' '$T/calls.log'"
+assert "restore: berkas rusak ditolak sebelum menyentuh apa pun" bash -c "[ $RC -ne 0 ] && ! grep -q '^pg_restore --single' '$T/calls.log' && ! grep -q '^pg_dump' '$T/calls.log'"
 
 # ---------- 14. server-audit.sh (I10) ----------
 AUD() { run env AUDIT_AUTH_LOG="$T/auth.log" AUDIT_CERT="$T/none.pem" "$@" bash "$S/server-audit.sh"; }
@@ -452,7 +528,11 @@ for k in disk memori pm2 nginx port ufw fail2ban pembaruan sertifikat "login gag
 done
 assert "server-audit menghitung login gagal (2)" out_has "login gagal.*2"
 assert "server-audit: tanpa daemon PM2 tidak memanggil pm2 dan melapor tidak aktif" bash -c "grep -qi 'daemon tidak aktif' '$T/out' && ! grep -q '^pm2' '$T/calls.log'"
-setup; mkdir -p "$T/home/.pm2"; touch "$T/home/.pm2/rpc.sock"; AUD
+setup; mkdir -p "$T/home/.pm2"; touch "$T/home/.pm2/rpc.sock"; echo 999999 >"$T/home/.pm2/pm2.pid"; AUD
+assert "server-audit: rpc.sock basi (pid mati) diabaikan, pm2 tidak dipanggil" bash -c "grep -qi 'daemon tidak aktif' '$T/out' && ! grep -q '^pm2' '$T/calls.log'"
+setup; mkdir -p "$T/certs"; : >"$T/certs/a-origin-pull-ca.pem"; : >"$T/certs/site.pem"; AUD AUDIT_CERT= AUDIT_CERT_GLOBS="$T/certs/*.pem"
+assert "server-audit: memilih sertifikat situs, bukan CA origin-pull" bash -c "grep -q 'openssl .*site.pem' '$T/calls.log' && ! grep -q 'openssl .*origin-pull' '$T/calls.log'"
+setup; mkdir -p "$T/home/.pm2"; touch "$T/home/.pm2/rpc.sock"; echo $$ >"$T/home/.pm2/pm2.pid"; AUD
 assert "server-audit: daemon PM2 hidup memanggil pm2 status (baca saja)" bash -c "grep -q '^pm2 status' '$T/calls.log' && ! grep -qE '^pm2 (restart|reload|delete|stop|start|kill|resurrect|save)' '$T/calls.log'"
 setup; mkdir -p "$T/bkp"; touch -t 202001010000 "$T/bkp/db-20200101-000000.dump"; AUD AUDIT_BACKUP_DIR="$T/bkp"
 assert "server-audit: cadangan terbaru lebih dari 26 jam diperingatkan" out_has "PERHATIAN.*cadangan"
@@ -480,6 +560,9 @@ for p in 'limit_req zone=auth_zone' 'proxy_pass http://127.0.0.1' 'client_max_bo
   assert "nginx memuat: $p" grep -qiF -- "$p" "$N"
 done
 assert "nginx: dotfile ditolak (deny all)" grep -q 'deny all' "$N"
+assert "nginx: X-Forwarded-For diisi \$remote_addr (IP asli lewat real_ip), bukan ditambah dari klien" grep -q '^[[:space:]]*proxy_set_header X-Forwarded-For \$remote_addr;' "$N"
+assert_not "nginx: tanpa proxy_add_x_forwarded_for aktif" grep -nE '^[[:space:]]*proxy_set_header[^#]*proxy_add_x_forwarded_for' "$N"
+assert_not "nginx: komentar baris awal tidak lagi menyebut limit_req_zone boleh di sini" grep -n 'limit_req_zone boleh' "$N"
 assert_not "nginx: tidak membatasi seluruh /api/auth (get-session bebas)" grep -nE 'location[[:space:]]+(\^~[[:space:]]+)?/api/auth[[:space:]]*\{' "$N"
 assert_not "nginx: limit_req_zone tidak di berkas per-aplikasi" grep -n '^[[:space:]]*limit_req_zone' "$N"
 assert "zones: limit_req_zone dan limit_req_status" bash -c "grep -q '^limit_req_zone' '$NZ' && grep -q '^limit_req_status' '$NZ'"
