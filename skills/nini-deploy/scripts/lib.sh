@@ -225,6 +225,18 @@ sql_scan() {
     if (T[k] == "LANGUAGE" && T[k+1] == "PLPGSQL") k += 2
     return k > nt
   }
+  # CREATE INDEX: ekspresi indeks dan WHERE parsial dihitung atas baris yang sudah ada, jadi panggilan
+  # dibatasi sama seperti di CHECK (lower, upper, coalesce, length, trim, ... boleh). Nama tabel setelah ON,
+  # metode setelah USING, serta INCLUDE ( dan WITH ( bukan panggilan.
+  function create_index(k) {
+    for (; k <= nt; k++) {
+      if (T[k] == "ON") { k++; if (T[k] == "ONLY") k++; k = name(k); if (!k) return 0; k--; continue }
+      if (T[k] == "USING") { if (!word(k + 1)) return 0; k++; continue }
+      if (T[k] == "INCLUDE" || T[k] == "WITH") continue
+      if (is_call(k, 1)) return 0
+    }
+    return 1
+  }
   function create(   k) {
     k = 2
     if ((T[k] == "TEMP" || T[k] == "TEMPORARY" || T[k] == "UNLOGGED") && T[k+1] == "TABLE") k++
@@ -238,7 +250,8 @@ sql_scan() {
       if (T[k] == "WITH") { k = close_at(k + 1); if (!k) return 0; k++ }
       return k > nt
     }
-    if (T[2] == "INDEX" || (T[2] == "UNIQUE" && T[3] == "INDEX")) return 1
+    if (T[2] == "INDEX") return create_index(3)
+    if (T[2] == "UNIQUE" && T[3] == "INDEX") return create_index(4)
     return T[2] == "TYPE" || T[2] == "SEQUENCE" || T[2] == "SCHEMA"
   }
   # Hanya INSERT INTO t (kolom, ...) VALUES (...)[, (...)] [ON CONFLICT ... DO NOTHING], tanpa panggilan
