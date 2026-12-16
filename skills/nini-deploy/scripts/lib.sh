@@ -100,8 +100,9 @@ pick_rollback_target() {
 # di-tokenisasi: komentar dibuang, isi string dan nama berkutip diganti penanda, dollar-quote dikenali.
 sql_scan() {
   # PostgreSQL mengakhiri komentar -- juga pada CR sendirian, sedangkan awk hanya memecah baris di LF:
-  # semua CR (termasuk CRLF) dijadikan LF sebelum dipindai.
-  LC_ALL=C tr '\r' '\n' | LC_ALL=C awk '
+  # semua CR (termasuk CRLF) dijadikan LF sebelum dipindai. Byte NUL dijadikan \001 agar awk tidak
+  # memotong baris; berkas yang memuat \001 (jadi juga NUL) selalu butuh persetujuan.
+  LC_ALL=C tr '\r\000' '\n\001' | LC_ALL=C awk '
   function isid(c) { return c ~ /[A-Za-z_]/ || c > "\177" }
   function isidc(c) { return c ~ /[A-Za-z0-9_$]/ || c > "\177" }
   function tok(v) { T[++nt] = v }
@@ -128,31 +129,51 @@ sql_scan() {
     return 0
   }
   # Panggilan fungsi: nama diikuti "(". Hanya now() dan gen_random_uuid() (tanpa skema) yang diizinkan;
-  # CURRENT_TIMESTAMP(n), nama tipe, dan tipe setelah "::" bukan panggilan.
-  function is_call(k) {
+  # CURRENT_TIMESTAMP(n), nama tipe, dan tipe setelah "::" bukan panggilan. Di dalam CHECK (ext=1) juga
+  # fungsi bawaan tanpa efek samping yang lazim dan kata kunci yang diikuti "(" (IN, AND, OR, NOT, ...).
+  function is_call(k, ext) {
     if (T[k + 1] != "(" || !word(k)) return 0
     if (T[k - 1] == ":") return 0
     if (T[k] ~ /^(CHARACTER|VARYING|VARCHAR|CHAR|NUMERIC|DECIMAL|TIMESTAMP|TIME|BIT|INTERVAL)$/) return 0
-    if ((T[k] == "NOW" || T[k] == "GEN_RANDOM_UUID" || T[k] == "CURRENT_TIMESTAMP") && T[k - 1] != ".") return 0
+    if (T[k - 1] == ".") return 1
+    if (T[k] == "NOW" || T[k] == "GEN_RANDOM_UUID" || T[k] == "CURRENT_TIMESTAMP") return 0
+    if (ext && T[k] ~ /^(LENGTH|CHAR_LENGTH|LOWER|UPPER|TRIM|COALESCE|IN|AND|OR|NOT|BETWEEN|IS|ANY|ALL|WHEN|THEN|ELSE)$/) return 0
+    return 1
+  }
+  # Ekspresi CHECK dijalankan atas baris yang sudah ada: panggilan fungsi di dalamnya dibatasi.
+  function check_ok(s, f,   k, e, j) {
+    for (k = s; k <= f; k++) {
+      if (T[k] != "CHECK") continue
+      e = close_at(k + 1); if (!e || e > f) return 0
+      for (j = k + 2; j < e; j++) if (is_call(j, 1)) return 0
+      k = e
+    }
     return 1
   }
   # Ekspresi DEFAULT atau GENERATED pada ADD kolom dijalankan atas baris yang sudah ada.
-  function default_calls(s, f,   k, on, d) {
+  function default_calls(s, f,   k, on, d, e, j) {
     on = 0; d = 0
     for (k = s; k <= f; k++) {
       if (T[k] == "(") d++
       else if (T[k] == ")") d--
       if (d == 0 && T[k] ~ /^(REFERENCES|CHECK|CONSTRAINT|UNIQUE|PRIMARY|COLLATE)$/) on = 0
       if (T[k] == "DEFAULT" || T[k] == "GENERATED") { on = 1; continue }
+      # IDENTITY (sequence name "x" INCREMENT BY 1 ...): hanya nama, angka, "-" dan "." di dalamnya.
+      if (on && T[k] == "IDENTITY" && T[k + 1] == "(") {
+        e = close_at(k + 1); if (!e || e > f) return 1
+        for (j = k + 2; j < e; j++) if (!(word(j) || T[j] == "N" || T[j] == "-" || T[j] == ".") || T[j + 1] == "(") return 1
+        k = e; on = 0; continue
+      }
       if (on && T[k] != "AS" && T[k] != "ALWAYS" && is_call(k)) return 1
     }
     return 0
   }
   function action(s, f, only_constraint) {
-    if (only_constraint) return T[s] == "ADD" && T[s + 1] == "CONSTRAINT" && f > s + 1
+    if (only_constraint) return T[s] == "ADD" && T[s + 1] == "CONSTRAINT" && f > s + 1 && T[s + 3] != "EXCLUDE" && check_ok(s, f)
     if (T[s] == "ADD") {
-      if (T[s + 1] ~ /^(CONSTRAINT|PRIMARY|UNIQUE|FOREIGN|CHECK|EXCLUDE)$/) return f > s
-      return f > s && !default_calls(s, f)
+      if (T[s + 1] == "CONSTRAINT" && T[s + 3] == "EXCLUDE") return 0
+      if (T[s + 1] ~ /^(CONSTRAINT|PRIMARY|UNIQUE|FOREIGN|CHECK)$/) return f > s && check_ok(s, f)
+      return f > s && !default_calls(s, f) && check_ok(s, f)
     }
     if (T[s] != "ALTER") return 0
     s++; if (T[s] == "COLUMN") s++
@@ -209,10 +230,14 @@ sql_scan() {
     if (T[2] == "INDEX" || (T[2] == "UNIQUE" && T[3] == "INDEX")) return 1
     return T[2] == "TYPE" || T[2] == "SEQUENCE" || T[2] == "SCHEMA"
   }
-  # Hanya INSERT INTO t (kolom) VALUES (...)[, (...)] [ON CONFLICT ... DO NOTHING], tanpa panggilan fungsi.
+  # Hanya INSERT INTO t (kolom, ...) VALUES (...)[, (...)] [ON CONFLICT ... DO NOTHING], tanpa panggilan
+  # fungsi. Daftar kolom harus nama polos (boleh berkutip) dipisah koma.
   function insert_values(   k, e, j) {
     k = name(3); if (!k) return 0
-    k = close_at(k); if (!k) return 0
+    e = close_at(k); if (!e) return 0
+    for (j = k + 1; j < e; j += 2) if (!word(j) || (j + 1 < e && T[j + 1] != ",")) return 0
+    if (j != e + 1) return 0
+    k = e
     if (T[k + 1] != "VALUES") return 0
     k += 2
     while (1) {
@@ -298,6 +323,7 @@ sql_scan() {
   }
   {
     if (NR == 1) sub(/^\357\273\277/, "")
+    if (index($0, "\001") && !nul) { nul = 1; report("(berkas memuat byte NUL)") }
     np = split($0, part, "--> statement-breakpoint")
     if (np == 0) lex("")
     for (p = 1; p <= np; p++) { lex(part[p]); if (p < np) end_chunk() }
