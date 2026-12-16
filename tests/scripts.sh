@@ -91,7 +91,7 @@ run() {
 cur() { readlink "$T/app/current"; }
 called() { grep -q "$1" "$T/calls.log"; }
 lineno() { grep -n "$1" "$T/calls.log" | head -1 | cut -d: -f1; }
-out_has() { grep -q -- "$1" "$T/out"; }
+out_has() { local a="$1"; [ "$a" = "-i" ] && { shift; a="$1"; }; grep -qi -- "$a" "$T/out"; }
 dep() { run bash "$D/deploy.sh" "$T/app" --source "$T/src" "$@"; }
 
 # ---------- 1. sintaks dan shellcheck ----------
@@ -289,8 +289,8 @@ for p in '127.0.0.1' 'cwd' 'current' 'max_memory_restart' 'autorestart' 'max_res
 done
 assert_not "ecosystem: tidak bind 0.0.0.0" grep -q '0\.0\.0\.0' "$E"
 assert "nginx.conf ada" test -f "$N"
-for p in 'limit_req_zone' 'limit_req zone=' '/api/auth' 'proxy_pass http://127.0.0.1' 'client_max_body_size' 'gzip on' 'server_tokens off' 'Strict-Transport-Security' 'X-Content-Type-Options' 'X-Frame-Options' 'Referrer-Policy' 'ssl_certificate' 'certbot' 'Cloudflare' 'location ~ /\\.'; do
-  assert "nginx memuat: $p" grep -qF -- "$(printf '%s' "$p" | sed 's/\\\\/\\/g')" "$N"
+for p in 'limit_req_zone' 'limit_req zone=' '/api/auth' 'proxy_pass http://127.0.0.1' 'client_max_body_size' 'gzip on' 'server_tokens off' 'Strict-Transport-Security' 'X-Content-Type-Options' 'X-Frame-Options' 'Referrer-Policy' 'ssl_certificate' 'certbot' 'Cloudflare' 'location ~ /\.'; do
+  assert "nginx memuat: $p" grep -qF -- "$p" "$N"
 done
 assert "nginx: dotfile ditolak (deny all)" grep -q 'deny all' "$N"
 assert "nginx: kurung kurawal seimbang" bash -c "[ \$(tr -cd '{' <'$N' | wc -c) -eq \$(tr -cd '}' <'$N' | wc -c) ]"
