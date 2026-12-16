@@ -424,6 +424,16 @@ blk check_qualified "ALTER TABLE t ADD CHECK (evil.length(a) > 0);"
 blk check_quoted 'ALTER TABLE t ADD CHECK ("lo_unlink"(a) > 0);'
 blk check_do_fn 'DO $$ BEGIN ALTER TABLE t ADD CONSTRAINT c CHECK (lo_unlink(blob) > 0); EXCEPTION WHEN duplicate_object THEN null; END $$;'
 blk exclude "ALTER TABLE t ADD CONSTRAINT c EXCLUDE USING gist (wipe(a) WITH =);"
+# CREATE INDEX: ekspresi dan WHERE parsial dijalankan atas baris yang ada, panggilan dibatasi seperti CHECK
+blk index_expr_fn 'CREATE INDEX "i" ON "t" USING btree (wipe("a"));'
+blk index_expr_nested 'CREATE UNIQUE INDEX i ON t ((lower(a) || evil(b)));'
+blk index_where_fn 'CREATE INDEX "i" ON "t" ("a") WHERE lo_unlink("b") > 0;'
+blk index_where_qualified 'CREATE INDEX i ON public.t (a) WHERE evil.length(b) > 0;'
+blk index_include_fn 'CREATE INDEX i ON t (a) INCLUDE (b) WHERE wipe(c);'
+blk index_quoted_fn 'CREATE INDEX IF NOT EXISTS i ON ONLY t ("wipe"(a));'
+pss index_plain 'CREATE INDEX IF NOT EXISTS "i" ON "public"."t" USING btree ("a" DESC NULLS LAST,"b" text_pattern_ops) INCLUDE ("c") WITH (fillfactor = 70) WHERE "t"."deleted_at" IS NULL AND "t"."n" IN (1, 2);'
+pss index_allowed_fn 'CREATE UNIQUE INDEX CONCURRENTLY "u" ON "t" USING btree (lower("email"), upper(code), coalesce("x", 0), ("a"::text)) WHERE length(trim("name")) > 0;'
+pss index_noname 'CREATE INDEX ON t(a);'
 pss check_ok 'ALTER TABLE "t" ADD CONSTRAINT "c" CHECK ("t"."price" > 0 AND ("t"."qty" BETWEEN 1 AND 10 OR "t"."status" IN ('"'"'a'"'"', '"'"'b'"'"')) AND NOT ("t"."x" IS NULL)), ADD CHECK (char_length(trim(name)) > 0 AND length(lower(code)) = length(upper(code)) AND coalesce(a, 0) >= 0), ADD COLUMN z varchar(10) CHECK (z = ANY (ARRAY['"'"'p'"'"'::character varying(10)]));'
 pss check_do_ok 'DO $$ BEGIN ALTER TABLE "t" ADD CONSTRAINT "c" CHECK (length("t"."name") <= 50); EXCEPTION WHEN duplicate_object THEN null; END $$;'
 # byte NUL
