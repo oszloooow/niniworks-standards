@@ -142,6 +142,7 @@ rm -rf "$HQ"
 check "email.md: register tetap OK walau SMTP gagal" "! grep -q 'OTP register gagal kirim: pengguna diberi tahu' '$REPO/skills/nini-backend/guides/email.md' && grep -q 'register.*OK\|OK.*register' '$REPO/skills/nini-backend/guides/email.md'"
 check "spesifikasi: register tetap OK walau SMTP gagal, token #token=" "! grep -q 'OTP register: pengguna diberi tahu gagal' '$REPO/docs/superpowers/specs/2026-12-15-niniworks-standards-v2-design.md' && grep -qF '#token=' '$REPO/docs/superpowers/specs/2026-12-15-niniworks-standards-v2-design.md' && ! grep -qF '?token=' '$REPO/docs/superpowers/specs/2026-12-15-niniworks-standards-v2-design.md'"
 check "nini/SKILL.md: QA memuat nini-check" "grep -q 'nini-check' '$REPO/skills/nini/SKILL.md'"
-check "batas server action (Next-Action) disebut di panduan auth" "grep -q 'Next-Action' '$REPO/skills/nini-backend/guides/auth.md' && grep -q 'Next-Action' '$REPO/skills/nini-deploy/guides/deploy.md'"
+check "batas server action (semua POST halaman) disebut di panduan auth dan deploy" "grep -q 'setiap POST ke halaman' '$REPO/skills/nini-backend/guides/auth.md' && grep -q 'setiap POST ke halaman' '$REPO/skills/nini-deploy/guides/deploy.md'"
+check "seed: link undangan hanya dicetak bila email tidak terkirim" "grep -q 'if (emailSent)' '$REPO/skills/nini-backend/guides/auth.md'"
 
 echo; [ $FAILS -eq 0 ] && echo "SEMUA LULUS" || { echo "$FAILS GAGAL"; exit 1; }

@@ -33,13 +33,14 @@ async function main() {
   const email = process.env.FIRST_ADMIN_EMAIL?.trim();
   if (!email) throw new Error("Isi FIRST_ADMIN_EMAIL");
   const auth = buildAuth();
-  const { inviteUrl } = await createAccount(auth, { name: "Owner", email, role: ROLE_RANK[ROLE_RANK.length - 1] });
+  const { inviteUrl, emailSent } = await createAccount(auth, { name: "Owner", email, role: ROLE_RANK[ROLE_RANK.length - 1] });
   await auth.nini.idle(); // tunggu email undangan
-  console.log(inviteUrl);
+  if (emailSent) console.log("Undangan terkirim ke email admin.");
+  else console.log(inviteUrl);
 }
 main().catch((e) => { console.error("Seed gagal:", e); process.exitCode = 1; }).finally(() => pool.end());
 ```
-  Link berisi token: cetak hanya di terminal yang Anda pantau langsung, kirim ke admin lewat kanal pribadi (chat langsung atau email), jangan simpan di log, riwayat shell, atau output CI.
+  Link hanya dicetak bila email tidak terkirim. Link berisi token: cetak hanya di terminal yang Anda pantau langsung, kirim ke admin lewat kanal pribadi (chat langsung atau email), jangan simpan di log, riwayat shell, atau output CI.
 
 - Register publik (dinyalakan per aplikasi): nama, email, password, konfirmasi, persetujuan syarat; aktif setelah OTP email. Peran awal terendah: `defaultRole: ROLE_RANK[0]` di `auth-core.ts` (`createNiniAuth` menolak `allowRegister` tanpa `defaultRole`). Email yang sudah terdaftar tidak diberi tahu di layar; pemiliknya dikirimi email. `register` menjawab OK walau SMTP gagal (anti-enumerasi).
 - Akun tanpa email (kasir): admin membuat link reset sekali pakai.
@@ -62,5 +63,5 @@ main().catch((e) => { console.error("Seed gagal:", e); process.exitCode = 1; }).
 ## Token dan rahasia
 - Link undangan atau reset: 24 jam, sekali pakai. Token di fragmen URL (`#token=`), tidak pernah di query.
 - `BETTER_AUTH_SECRET`: acak 32+ karakter, hanya di `.env`. Mengganti nilainya membatalkan semua OTP tertunda (pengguna minta kode baru).
-- Pembatas percobaan bawaan hanya di memori. WAJIB pasang batas per IP di Nginx atau Cloudflare untuk `/login`, `/register`, `/lupa-password`, `/api/auth`, dan setiap POST ber-header `Next-Action` di halaman mana pun (Next menerima server action yang dikirim ke halaman lain, jadi batas jalur saja bisa dilewati). Templat: `action_zone` di `nini-deploy/templates/nginx.conf` dan aturan `action-per-ip` di `cloudflare-rate-limit.md`.
+- Pembatas percobaan bawaan hanya di memori. WAJIB pasang batas per IP di Nginx atau Cloudflare untuk `/login`, `/register`, `/lupa-password`, `/api/auth`, dan setiap POST ke halaman mana pun di luar `/api/` (Next menerima server action yang dikirim ke halaman lain, juga sebagai `multipart/form-data` tanpa header `Next-Action`, jadi batas jalur atau header saja bisa dilewati). Templat: `action_zone` di `nini-deploy/templates/nginx.conf` dan aturan `action-per-ip` di `cloudflare-rate-limit.md`.
 - Google login opsional, tidak membuat akun baru.

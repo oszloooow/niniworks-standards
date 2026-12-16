@@ -802,12 +802,14 @@ setup; cp "$E" "$T/app/ecosystem.config.js"; IN="$YD"; PM2_APP=lain dep --yes
 assert "deploy menolak PM2_APP yang beda dari nama folder bila ecosystem dipakai" bash -c "[ $RC -ne 0 ] && grep -q 'PM2_APP' '$T/out' && [ \"\$(readlink '$T/app/current')\" = 'releases/$REL0' ]"
 setup; printf "const APP_NAME = 'lain'\n" >"$T/app/ecosystem.config.js"; IN="$YD"; dep --yes
 assert "deploy menolak ecosystem dengan APP_NAME tertulis beda dari nama folder" bash -c "[ $RC -ne 0 ] && grep -q 'APP_NAME' '$T/out'"
-assert "zones: kunci batas server action dari map \$http_next_action" grep -q '^map \$http_next_action \$nini_action_key' "$NZ"
-assert "zones: Next-Action kosong tidak dibatasi (kunci kosong)" bash -c "awk '/^map \\\$http_next_action/,/^}/' '$NZ' | grep -qE '\"\"[[:space:]]+\"\";'"
-assert "zones: limit_req_zone action_zone memakai kunci map" grep -qE '^limit_req_zone \$nini_action_key zone=action_zone:10m rate=[0-9]+r/m;' "$NZ"
+assert "zones: kunci batas server action dari map \$request_method" grep -q '^map \$request_method \$nini_action_key' "$NZ"
+assert "zones: hanya POST yang dihitung, termasuk multipart tanpa Next-Action" bash -c "B=\$(awk '/^map \\\$request_method/,/^}/' '$NZ'); echo \"\$B\" | grep -qE 'default[[:space:]]+\"\";' && echo \"\$B\" | grep -qE 'POST[[:space:]]+\\\$binary_remote_addr;'"
+assert "zones: limit_req_zone action_zone memakai kunci map" grep -qE '^limit_req_zone \$nini_action_key zone=action_zone:10m rate=60r/m;' "$NZ"
+assert "nginx: /api/ (webhook) tidak kena batas POST, hanya yang ber-header Next-Action" bash -c "B=\$(awk '/location \/api\/ \{/,/\}/' '$N'); echo \"\$B\" | grep -q 'zone=api_action_zone' && ! echo \"\$B\" | grep -q 'zone=action_zone'"
+assert "zones: api_action_zone berkunci header Next-Action" bash -c "grep -q '^map \$http_next_action \$nini_api_action_key' '$NZ' && grep -q '^limit_req_zone \$nini_api_action_key zone=api_action_zone' '$NZ'"
 assert "nginx: location / dibatasi zona action_zone" bash -c "awk '/location \/ \{/,/\}/' '$N' | grep -q 'limit_req zone=action_zone'"
 assert "nginx: halaman auth tetap memakai auth_zone dan juga action_zone" bash -c "grep -A3 'location ~ \^/(login' '$N' | grep -q 'zone=action_zone'"
-assert "cloudflare: aturan POST ber-header next-action" grep -qF 'http.request.method eq "POST" and any(len(http.request.headers["next-action"][*]) gt 0)' "$CF"
+assert "cloudflare: aturan POST di luar /api/" grep -qF 'http.request.method eq "POST" and not starts_with(http.request.uri.path, "/api/")' "$CF"
 assert "cloudflare dan nginx menyebut alasan angka batas server action" bash -c "grep -qi 'simpan' '$CF' && grep -qi 'simpan' '$NZ'"
 
 echo; [ "$FAILS" -eq 0 ] && echo "SKRIP: SEMUA LULUS" || { echo "SKRIP: $FAILS GAGAL"; exit 1; }
