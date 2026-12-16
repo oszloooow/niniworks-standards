@@ -2,25 +2,29 @@
 // APP_NAME dan PORT. Dimuat oleh deploy.sh lewat `pm2 startOrReload ... --update-env`.
 //
 // Tata letak: <app-dir>/current -> releases/<rilis>, <app-dir>/shared/.env (izin 600).
-// Rahasia hanya dibaca dari shared/.env; tidak ditulis di berkas ini.
+// Rahasia ada di shared/.env dan tidak ditulis di berkas ini.
 const fs = require('fs')
 const path = require('path')
 
 const APP_NAME = 'APP_NAME'
-const PORT = 3000
 const APP_DIR = __dirname
 const ENV_FILE = path.join(APP_DIR, 'shared', '.env')
 
-// Baca KEY=value sederhana dari .env (tanpa mengeksekusi apa pun).
-function loadEnv(file) {
-  const out = {}
-  if (!fs.existsSync(file)) return out
-  for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
-    const m = line.match(/^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/)
-    if (!m) continue
-    out[m[1]] = m[2].replace(/^["']|["']$/g, '')
+// PORT punya satu sumber: shared/.env (atau process.env). Tidak ada bawaan, supaya PM2, Nginx, dan
+// health check tidak pernah beda port. Hanya PORT yang dibaca; rahasia lain tidak masuk env PM2
+// karena Next membaca .env sendiri lewat symlink current/.env.
+function readPort(file) {
+  if (fs.existsSync(file)) {
+    for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+      const m = line.match(/^PORT=(.*)$/)
+      if (m) return m[1].replace(/^["']|["']$/g, '').trim()
+    }
   }
-  return out
+  return process.env.PORT
+}
+const PORT = readPort(ENV_FILE)
+if (!PORT || !/^[0-9]+$/.test(PORT)) {
+  throw new Error('PORT tidak ada atau bukan angka di ' + ENV_FILE + ' (isi PORT=<angka>)')
 }
 
 module.exports = {
@@ -34,7 +38,7 @@ module.exports = {
       args: `start -p ${PORT} -H 127.0.0.1`,
       instances: 1,
       exec_mode: 'fork',
-      env: { ...loadEnv(ENV_FILE), NODE_ENV: 'production', PORT: String(PORT) },
+      env: { NODE_ENV: 'production', PORT: String(PORT) },
       // Kebijakan restart
       autorestart: true,
       max_restarts: 10,

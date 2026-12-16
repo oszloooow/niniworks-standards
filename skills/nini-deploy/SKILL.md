@@ -20,4 +20,4 @@ Aplikasi bind ke `127.0.0.1` di belakang Nginx dan Cloudflare, dengan batas per 
 ## Panduan
 - `guides/deploy.md`: langkah rinci
 - `guides/rollback.md`: kembali ke versi lama
-- `scripts/deploy.sh`, `scripts/rollback.sh` (DRY-RUN bawaan, `--yes` setelah izin) dan `templates/` (PM2, Nginx, aturan Cloudflare)
+- `scripts/deploy.sh`, `scripts/rollback.sh` (DRY-RUN bawaan, `--yes` setelah izin) dan `templates/` (PM2, Nginx, `nginx-zones.conf`, aturan Cloudflare)

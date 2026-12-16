@@ -1,6 +1,6 @@
 # Rollback
 
-Skrip: `skills/nini-deploy/scripts/rollback.sh <app-dir>` (DRY-RUN; `--yes` setelah izin pemilik, lalu ketik "rollback"; `--to <rilis>` untuk memilih rilis). Ia mengganti symlink `current` ke rilis sebelumnya, reload PM2, dan cek `/api/health`. Ia tidak menyentuh database.
+Skrip: `skills/nini-deploy/scripts/rollback.sh <app-dir>` (tujuan bawaan: rilis `shared/.last-good`, atau rilis sehat terbaru yang lebih tua; rilis bertanda `.failed` atau tanpa build tidak dipilih) (DRY-RUN; `--yes` setelah izin pemilik, lalu ketik "rollback"; `--to <rilis>` untuk memilih rilis). Ia mengganti symlink `current` ke rilis sebelumnya, reload PM2, dan cek `/api/health`. Ia tidak menyentuh database.
 
 Kapan: `/api/health` gagal, galat massal setelah deploy, atau pemilik minta.
 

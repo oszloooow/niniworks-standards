@@ -9,6 +9,9 @@
 - Seed dan fixture berlabel peran, tanpa nama orang, nyata atau fiktif.
 - `GET /api/health` menjalankan `SELECT 1`.
 
+## Skrip migrasi
+`package.json` wajib punya `"db:migrate": "drizzle-kit migrate"` (konfigurasi Drizzle membaca `DATABASE_URL`). `deploy.sh` memanggil `npm run db:migrate` setelah cadangan dan menolak deploy bila skrip ini tidak ada. Berkas migrasi (`drizzle/*.sql`) di-commit; yang dihapus data (DROP/TRUNCATE/DELETE) butuh persetujuan terpisah.
+
 ## Route health
 `src/app/api/health/route.ts` (ditulis oleh `nini-backend`, dipakai `nini-deploy`):
 ```ts

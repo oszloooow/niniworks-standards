@@ -23,7 +23,15 @@ head1 "Memori"
 if have free; then free -h | sed 's/^/  /'; else skip "free tidak tersedia"; fi
 
 head1 "PM2"
-if have pm2; then pm2 status 2>&1 | sed 's/^/  /' || true; else skip "pm2 tidak ada"; fi
+PM2_HOME_DIR="${PM2_HOME:-${HOME:-}/.pm2}"
+if [ "$(id -u)" = "0" ]; then
+  say "  PERHATIAN: dijalankan sebagai root; daftar PM2 per pengguna, jadi yang tampil milik root, bukan pengguna aplikasi."
+fi
+if have pm2 && { [ -S "$PM2_HOME_DIR/rpc.sock" ] || [ -e "$PM2_HOME_DIR/rpc.sock" ]; }; then
+  pm2 status 2>&1 | sed 's/^/  /' || true
+else
+  say "  daemon tidak aktif untuk pengguna ini (audit tidak menjalankannya; pm2 ls akan memulai daemon)."
+fi
 
 head1 "Nginx"
 if have nginx; then
@@ -51,6 +59,36 @@ if have apt; then
   N="$(apt list --upgradable 2>/dev/null | grep -ci 'security' || true)"
   say "  paket dengan pembaruan keamanan: ${N:-0}"
 else skip "apt tidak ada"; fi
+
+head1 "Cadangan"
+BDIR="${AUDIT_BACKUP_DIR:-}"
+if [ -n "$BDIR" ] && [ -d "$BDIR" ]; then
+  if [ -n "$(find "$BDIR" -maxdepth 1 -type f -name '*.dump' -mmin -1560 2>/dev/null | head -1)" ]; then
+    say "  cadangan terbaru: kurang dari 26 jam (wajar)"
+  elif [ -n "$(find "$BDIR" -maxdepth 1 -type f -name '*.dump' 2>/dev/null | head -1)" ]; then
+    say "  PERHATIAN: cadangan terbaru lebih dari 26 jam. Cek jadwal backup.sh."
+  else
+    say "  PERHATIAN: tidak ada berkas cadangan di $BDIR."
+  fi
+else
+  skip "atur AUDIT_BACKUP_DIR ke folder cadangan"
+fi
+
+head1 "Ukuran dan rotasi log"
+LDIR="${AUDIT_LOG_DIR:-$PM2_HOME_DIR/logs}"
+if [ -d "$LDIR" ]; then
+  KB="$(du -sk "$LDIR" 2>/dev/null | cut -f1 || true)"
+  MB=$(( ${KB:-0} / 1024 ))
+  say "  log di $LDIR: ${MB} MB"
+  if [ "$MB" -ge "${AUDIT_LOG_WARN_MB:-500}" ]; then say "  PERHATIAN: log besar (>= ${AUDIT_LOG_WARN_MB:-500} MB); pastikan rotasi aktif."; fi
+else
+  skip "folder log $LDIR tidak ada"
+fi
+if [ -d "$PM2_HOME_DIR/modules/pm2-logrotate" ] || grep -qs 'pm2\|niniworks' /etc/logrotate.d/* 2>/dev/null; then
+  say "  rotasi log: terdeteksi (pm2-logrotate atau logrotate)"
+else
+  say "  PERHATIAN: rotasi log tidak terdeteksi (pasang pm2-logrotate atau logrotate)."
+fi
 
 head1 "Sertifikat"
 CERT="${AUDIT_CERT:-}"

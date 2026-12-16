@@ -173,6 +173,7 @@ if ! health_check "$HURL"; then
   exit 1
 fi
 say "Health sehat. Deploy selesai: $RELNAME"
+OLD_LG="$(last_good "$APP")"
 write_last_good "$APP" "$RELNAME"
 
 # --- rapikan: 3 rilis baku terbaru, plus current, sebelumnya, dan last-good ---
@@ -182,7 +183,7 @@ while IFS= read -r r; do
   valid_release_name "$r" || continue
   n=$((n+1))
   [ "$n" -le 3 ] && continue
-  if [ "$r" = "$RELNAME" ] || [ "$r" = "$PRVN" ]; then continue; fi
+  if [ "$r" = "$RELNAME" ] || [ "$r" = "$PRVN" ] || [ "$r" = "$OLD_LG" ]; then continue; fi
   rm -rf "${APP:?}/releases/${r:?}"
 done < <(releases_desc "$APP")
 exit 0
