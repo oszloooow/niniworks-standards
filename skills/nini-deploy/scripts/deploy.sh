@@ -77,17 +77,34 @@ fi
 # Periksa isi commit yang akan dipasang (bukan pohon kerja).
 SCAN="$(mktemp -d)"
 git -C "$SRC" archive HEAD package.json | tar -x -C "$SCAN" || die "package.json tidak ada di commit $SHA"
-git -C "$SRC" archive HEAD drizzle 2>/dev/null | tar -x -C "$SCAN" 2>/dev/null || true
+for cfg in drizzle.config.ts drizzle.config.js drizzle.config.mjs drizzle.config.cjs drizzle.config.json; do
+  git -C "$SRC" archive HEAD "$cfg" 2>/dev/null | tar -x -C "$SCAN" 2>/dev/null || true
+done
+OUTDIR="$(drizzle_out_dir "$SCAN")"
+git -C "$SRC" archive HEAD "$OUTDIR" 2>/dev/null | tar -x -C "$SCAN" 2>/dev/null || true
 grep -q '"db:migrate"' "$SCAN/package.json" || die "package.json tidak punya skrip db:migrate. Tambahkan \"db:migrate\": \"drizzle-kit migrate\" (lihat nini-backend/guides/data.md)."
-
-PREV=""
-[ -L "$APP/current" ] && PREV="$(readlink "$APP/current")"
-PREV_DIR=""
-[ -n "$PREV" ] && PREV_DIR="$(cd "$APP" && cd "$PREV" 2>/dev/null && pwd -P || true)"
-if scan_destructive "$SCAN" "$PREV_DIR"; then
-  [ "$APPROVE_DESTRUCTIVE" -eq 1 ] || die "ada migrasi BARU yang menghapus data (DROP/TRUNCATE/DELETE). Butuh persetujuan terpisah dari pemilik, lalu tambah --approve-destructive-migration."
-  warn "migrasi yang menghapus data disetujui lewat --approve-destructive-migration."
+if has_drizzle_config "$SCAN"; then
+  if ! ls "$SCAN/$OUTDIR"/*.sql >/dev/null 2>&1; then
+    die "drizzle.config ada tetapi folder migrasi '$OUTDIR' tidak ada atau tanpa berkas .sql di commit $SHA. Jalankan drizzle-kit generate dan commit hasilnya; skrip tidak memindai tanpa migrasi."
+  fi
+else
+  warn "tidak ada drizzle.config di commit; migrasi di '$OUTDIR' dipindai bila ada, tetapi pastikan db:migrate memang memakai folder itu."
 fi
+
+# Baca rilis sebelumnya dan pindai migrasi baru. Dipanggil lagi SETELAH kunci diambil, supaya keadaan yang
+# dipakai untuk rollback dan pemindaian adalah keadaan yang sama dengan saat eksekusi.
+analyze_release() {
+  PREV=""
+  [ -L "$APP/current" ] && PREV="$(readlink "$APP/current")"
+  PREV_DIR=""
+  [ -n "$PREV" ] && PREV_DIR="$(cd "$APP" && cd "$PREV" 2>/dev/null && pwd -P || true)"
+  if scan_destructive "$SCAN" "$PREV_DIR" "$OUTDIR"; then
+    [ "$APPROVE_DESTRUCTIVE" -eq 1 ] || die "ada migrasi BARU yang menghapus data atau mengubah bentuk data (DROP, TRUNCATE, DELETE tanpa WHERE, ALTER TYPE, RENAME), atau tidak bisa dipindai dengan yakin. Butuh persetujuan terpisah dari pemilik, lalu tambah --approve-destructive-migration."
+    warn "migrasi yang menghapus data disetujui lewat --approve-destructive-migration."
+  fi
+}
+PREV="" PREV_DIR=""
+analyze_release
 
 RELNAME="$(date +%Y%m%d%H%M%S)-$SHA"
 REL="$APP/releases/$RELNAME"
@@ -97,7 +114,7 @@ say "  aplikasi : $APP (pm2: $PM2_APP, port $PORT)"
 say "  sumber   : $BRANCH @ $SHA"
 say "  rilis    : $RELNAME (rilis sebelumnya: ${PREV:-tidak ada})"
 say "  urutan   : salin kode, npm ci, build, cadangan DB, migrasi, ganti symlink current, pm2 reload, cek $HURL"
-say "  gagal    : symlink dikembalikan otomatis ke rilis sebelumnya; DB dipulihkan manual dari cadangan"
+say "  gagal    : symlink dikembalikan otomatis ke rilis sebelumnya (bila ada); deploy pertama atau rilis lama hilang: pm2 stop dan current dilepas. DB dipulihkan manual dari cadangan"
 say "  simpan   : 3 rilis terbaru (plus current, sebelumnya, dan last-good)"
 if [ "$YES" -ne 1 ]; then
   say ""
@@ -109,6 +126,7 @@ say ""
 say "Ini akan mengubah server produksi (kode, database, proses)."
 confirm_word "deploy"
 acquire_lock "$APP/shared/.nini.lock"
+analyze_release
 
 # --- eksekusi ---
 mkdir -p "$APP/releases" "$APP/backups"
