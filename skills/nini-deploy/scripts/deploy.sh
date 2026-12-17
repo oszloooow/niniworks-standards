@@ -132,18 +132,18 @@ confirm_word "deploy"
 acquire_lock "$APP/shared/.nini.lock"
 analyze_release
 
-# Sinyal (SSH putus = HUP, Ctrl-C = INT, kill = TERM) diperlakukan seperti kegagalan pada tahap itu:
-# setelah symlink diganti, rollback otomatis yang sama (recover) dijalankan sebelum keluar. Pada HUP
-# terminal sudah hilang, jadi keluaran dialihkan ke shared/deploy-recover.log.
+# Sinyal (SSH putus = HUP, pipa keluaran putus = PIPE, Ctrl-C = INT, kill = TERM) diperlakukan seperti kegagalan pada tahap itu:
+# setelah symlink diganti, rollback otomatis yang sama (recover) dijalankan sebelum keluar. Pada HUP dan
+# PIPE (SSH tanpa TTY, "| tee" mati) keluaran tidak bisa ditulis lagi, jadi dialihkan ke shared/deploy-recover.log.
 PHASE=prep
 on_signal() {
   local sig="$1" code="$2"
   trap '' HUP INT TERM PIPE
   set +e
-  if [ "$sig" = HUP ]; then
+  case "$sig" in HUP|PIPE)
     exec >>"$APP/shared/deploy-recover.log" 2>&1
-    say "$(date '+%Y-%m-%d %H:%M:%S') deploy $RELNAME: koneksi putus (HUP) pada tahap $PHASE."
-  fi
+    say "$(date '+%Y-%m-%d %H:%M:%S') deploy $RELNAME: keluaran putus ($sig) pada tahap $PHASE." ;;
+  esac
   case "$PHASE" in
     swapped) say "Deploy dihentikan sinyal $sig setelah symlink diganti; rollback otomatis dijalankan."; recover ;;
     done) [ "$(last_good "$APP")" = "$RELNAME" ] || write_last_good "$APP" "$RELNAME" ;;
@@ -157,6 +157,7 @@ on_signal() {
 trap 'on_signal HUP 129' HUP
 trap 'on_signal INT 130' INT
 trap 'on_signal TERM 143' TERM
+trap 'on_signal PIPE 141' PIPE
 
 # --- eksekusi ---
 mkdir -p "$APP/releases" "$APP/backups"
@@ -199,6 +200,7 @@ recover() {
     swap_link "$APP" "$PREV"
     pm2_reload "$APP" "$PM2_APP" || warn "pm2 reload setelah rollback gagal."
     if health_check "$HURL"; then
+      rm -f "$PREV_DIR/.rollback-failed"
       say "Rollback berhasil: current kembali ke $PREV dan health sehat."
     else
       warn "rollback selesai tetapi health rilis lama JUGA gagal. Periksa pm2 logs sekarang dan beri tahu pemilik."

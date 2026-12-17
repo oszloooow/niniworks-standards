@@ -56,6 +56,8 @@ case "$n" in
       "run db:migrate"*) exit "${FAKE_MIGRATE_RC:-0}" ;;
     esac ;;
   curl)
+    # tunggu (maks. 10 dtk) sampai pembaca stdout menutup pipa, supaya uji pipa putus deterministik
+    if [ -n "${FAKE_CURL_WAIT:-}" ]; then for _ in $(seq 1 100); do [ -e "$FAKE_CURL_WAIT" ] && break; /bin/sleep 0.1; done; fi
     if [ "${FAKE_CURL:-ok}" = ok ]; then echo '{"ok":true}'; else exit 22; fi ;;
   pg_dump)
     f=""; while [ $# -gt 0 ]; do [ "$1" = "-f" ] && f="$2"; shift; done
@@ -109,7 +111,7 @@ setup() {
   chmod 600 "$T/app/shared/.env"
   ln -s "releases/$REL0" "$T/app/current"
   : >"$T/calls.log"
-  unset FAKE_PM2_SIGNAL FAKE_BRANCH FAKE_DIRTY FAKE_CURL FAKE_PGDUMP_FAIL FAKE_MIGRATE_RC FAKE_PM2_FAIL FAKE_PGRESTORE_FAIL FAKE_HOLD NINI_BACKUP_HOOK HEALTH_URL
+  unset FAKE_PM2_SIGNAL FAKE_BRANCH FAKE_DIRTY FAKE_CURL FAKE_PGDUMP_FAIL FAKE_MIGRATE_RC FAKE_PM2_FAIL FAKE_PGRESTORE_FAIL FAKE_HOLD FAKE_CURL_WAIT NINI_BACKUP_HOOK HEALTH_URL
   IN=""
 }
 run() {
@@ -869,7 +871,7 @@ assert "release_lock menghapus kunci milik sendiri" test ! -e "$L"
 setup; mkrel 20240202000000-new; ln -sfn releases/20240202000000-new "$T/app/current"; echo 20240202000000-new >"$T/app/shared/.last-good"; mkrel 20230101000000-older
 export FAKE_CURL=fail; IN="rollback
 "; run bash "$D/rollback.sh" "$T/app" --to "$REL0" --yes; unset FAKE_CURL
-assert "rollback health gagal: tujuan ditandai .failed" bash -c "[ $RC -eq 1 ] && [ -e '$T/app/releases/$REL0/.failed' ]"
+assert "rollback health gagal: tujuan ditandai .rollback-failed" bash -c "[ $RC -eq 1 ] && [ -e '$T/app/releases/$REL0/.rollback-failed' ] && [ ! -e '$T/app/releases/$REL0/.failed' ]"
 IN="rollback
 "; run bash "$D/rollback.sh" "$T/app" --yes
 assert "rollback berikutnya tidak kembali ke rilis yang ditinggalkan (last-good) melainkan rilis sehat lebih lama" bash -c "[ $RC -eq 0 ] && [ \"\$(readlink '$T/app/current')\" = 'releases/20230101000000-older' ]"
@@ -878,10 +880,42 @@ IN="rollback
 assert "rollback --to eksplisit ke rilis yang ditinggalkan tetap boleh dan penandanya dihapus" bash -c "[ $RC -eq 0 ] && [ \"\$(readlink '$T/app/current')\" = 'releases/20240202000000-new' ] && [ ! -e '$T/app/releases/20240202000000-new/.rolled-back' ]"
 setup; mkrel 20240202000000-new; ln -sfn releases/20240202000000-new "$T/app/current"; export FAKE_PM2_FAIL=always; IN="rollback
 "; run bash "$D/rollback.sh" "$T/app" --yes; unset FAKE_PM2_FAIL
-assert "rollback pm2 gagal: tujuan ditandai .failed" bash -c "[ $RC -eq 1 ] && [ -e '$T/app/releases/$REL0/.failed' ]"
+assert "rollback pm2 gagal: tujuan ditandai .rollback-failed" bash -c "[ $RC -eq 1 ] && [ -e '$T/app/releases/$REL0/.rollback-failed' ] && [ ! -e '$T/app/releases/$REL0/.failed' ]"
 setup; mkrel 20240202000000-new; ln -sfn releases/20240202000000-new "$T/app/current"; export FAKE_PM2_SIGNAL=HUP; IN="rollback
 "; run bash "$D/rollback.sh" "$T/app" --yes; unset FAKE_PM2_SIGNAL
 assert "rollback: sinyal setelah swap tetap memeriksa health dan mencatat hasilnya" bash -c "[ $RC -ne 0 ] && [ \"\$(cat '$T/app/shared/.last-good' 2>/dev/null)\" = '$REL0' ] && [ ! -e '$T/app/shared/.nini.lock' ]"
+# gangguan DB: dua rollback gagal tidak boleh mengunci rilis baik
+G=20240102000000-good; B=20240103000000-bad
+setup; mkrel $G; mkrel $B; ln -sfn releases/$B "$T/app/current"; echo $B >"$T/app/shared/.last-good"
+export FAKE_CURL=fail
+for _ in 1 2; do IN="rollback
+"; run bash "$D/rollback.sh" "$T/app" --yes; done
+unset FAKE_CURL
+assert "gangguan DB: dua rollback gagal, tidak ada penanda .failed" bash -c "[ -e '$T/app/releases/$G/.rollback-failed' ] && [ -e '$T/app/releases/$REL0/.rollback-failed' ] && ! ls '$T/app/releases'/*/.failed"
+run bash "$D/rollback.sh" "$T/app"
+assert "gangguan DB: pilihan otomatis melewati .rollback-failed" bash -c "[ $RC -ne 0 ] && grep -q 'tidak ada rilis sehat' '$T/out'"
+IN="rollback
+"; run bash "$D/rollback.sh" "$T/app" --to $G --yes
+assert "gangguan DB: --to menerima .rollback-failed, sukses menghapusnya" bash -c "[ $RC -eq 0 ] && [ \"\$(readlink '$T/app/current')\" = 'releases/$G' ] && [ ! -e '$T/app/releases/$G/.rollback-failed' ]"
+
+# pipa stdout putus setelah swap (SSH tanpa TTY, "| tee" mati): pemulihan tetap selesai
+# piped <skrip> <arg...>: pembaca menutup pipa begitu health pertama dipanggil, curl menunggu sampai itu.
+piped() {
+  (cd "$T" && printf '%s' "$IN" | env PATH="$T/bin:$PATH" HOME="$T/home" FAKE_LOG="$T/calls.log" FAKE_SRC="$T/src" FAKE_CURL_WAIT="$T/closed" \
+    HEALTH_RETRIES=2 HEALTH_DELAY=0 bash "$@" 2>&1) | {
+    for _ in $(seq 1 100); do grep -q '^curl' "$T/calls.log" && break; /bin/sleep 0.1; done
+    exec 0<&-; : >"$T/closed"; }
+  RC=${PIPESTATUS[0]}
+}
+setup; export FAKE_CURL=fail; IN="$YD"; piped "$D/deploy.sh" "$T/app" --source "$T/src" --yes
+assert "pipa putus saat deploy: current kembali ke rilis lama, keluar 141" bash -c "[ $RC -eq 141 ] && [ \"\$(readlink '$T/app/current')\" = 'releases/$REL0' ]"
+assert "pipa putus saat deploy: rilis baru .failed, kunci dilepas" bash -c "ls '$T/app/releases'/*/.failed && [ ! -e '$T/app/shared/.nini.lock' ]"
+assert "pipa putus saat deploy: catatan di shared/deploy-recover.log" grep -qi 'rollback otomatis' "$T/app/shared/deploy-recover.log"
+setup; mkrel 20240202000000-new; ln -sfn releases/20240202000000-new "$T/app/current"; export FAKE_CURL=fail; IN="rollback
+"; piped "$D/rollback.sh" "$T/app" --yes
+assert "pipa putus saat rollback: tujuan .rollback-failed, kunci dilepas, keluar 141" bash -c "[ $RC -eq 141 ] && [ -e '$T/app/releases/$REL0/.rollback-failed' ] && [ ! -e '$T/app/shared/.nini.lock' ]"
+assert "pipa putus saat rollback: catatan di shared/deploy-recover.log" grep -q 'TIDAK sehat' "$T/app/shared/deploy-recover.log"
+
 # audit: semua sertifikat situs diperiksa, glob sekali (nama berspasi utuh)
 setup; mkdir -p "$T/certs"; : >"$T/certs/a-origin-pull-ca.pem"; : >"$T/certs/site one.pem"; : >"$T/certs/site2.pem"; AUD AUDIT_CERT= AUDIT_CERT_GLOBS="$T/certs/*.pem $T/nothing/*.pem"
 assert "server-audit: semua sertifikat situs diperiksa, nama berspasi utuh" bash -c "grep -q 'openssl .*site one.pem' '$T/calls.log' && grep -q 'openssl .*site2.pem' '$T/calls.log' && ! grep -q 'openssl .*origin-pull' '$T/calls.log' && ! grep -q 'nothing' '$T/calls.log'"

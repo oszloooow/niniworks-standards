@@ -72,9 +72,10 @@ releases_desc() {
 }
 # Rilis layak dikembalikan: folder ada, punya build .next, tidak bertanda .failed.
 release_ok() { [ -d "$1/releases/$2/.next" ] && [ ! -e "$1/releases/$2/.failed" ]; }
-# Pilihan OTOMATIS juga melewati rilis yang pernah ditinggalkan lewat rollback (.rolled-back);
+# Pilihan OTOMATIS juga melewati rilis yang pernah ditinggalkan lewat rollback (.rolled-back) atau yang
+# gagal sebagai tujuan rollback (.rollback-failed, bisa karena gangguan luar seperti DB mati);
 # --to tetap boleh memilihnya secara sengaja.
-auto_release_ok() { release_ok "$1" "$2" && [ ! -e "$1/releases/$2/.rolled-back" ]; }
+auto_release_ok() { release_ok "$1" "$2" && [ ! -e "$1/releases/$2/.rolled-back" ] && [ ! -e "$1/releases/$2/.rollback-failed" ]; }
 last_good() {
   local v
   v="$(cat "$1/shared/.last-good" 2>/dev/null || true)"
