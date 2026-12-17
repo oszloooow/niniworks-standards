@@ -1,0 +1,26 @@
+# Layout dan dua gaya
+
+Dasar sama di kedua gaya: latar `#fbf8f3`, tinta `#1f1a14`, teks redup `#736a5e`, garis tegas 1,5px warna tinta, sudut 4px (menu, tab, tombol aktif 8px), tanpa bayangan lembut.
+
+| | `pro` | `fun` |
+|---|---|---|
+| Menu aktif | Blok tinta, teks putih, tetes oranye | Latar `#ffe6d2`, garis tinta 2px, bayangan bawah 3px |
+| Tab aktif | Garis bawah oranye 3px + tetes | Seperti menu aktif |
+| Status | Tanpa garis, latar warna 10%, titik tetes | Garis tinta 2px, latar warna 18% |
+| Tombol utama | Tanpa bayangan | Bayangan geser 4px oranye |
+| Untuk | Keuangan, proyek, gudang, klien perusahaan | Cafe, toko, salon, produk Nini |
+
+Status bersudut 6px dan tidak pernah berbayangan. Komponen dan props sama; beda hanya CSS lewat `data-gaya`.
+
+## Susunan
+- Sidebar (desktop): logo di atas, menu per grup, badge angka, menu tak diizinkan disembunyikan (`visibleNav`), bisa diciutkan dan diingat. Kredit di bawah.
+- Topbar: judul halaman di kiri; `NotificationMenu` dan `AccountMenu` (profil, ganti password, keluar) di kanan.
+- HP: 4 menu utama di bawah + "Lainnya". Tablet: sidebar ikon. Pakai `AppShell`.
+- Login: dua panel (identitas kiri, form kanan); HP satu kolom (`AuthLayout`).
+
+## Tombol
+- Satu tinggi 44px. Label satu baris (`whitespace-nowrap`, ikon `shrink-0`); wadahnya yang turun baris (`flex max-w-full flex-wrap gap-2`).
+- Aksi per baris sama lebar: pakai `ActionGroup`.
+- Layout data mengikuti lebar wadah (`@container`): kartu bila wadah < 672px, tabel bila lebih.
+- Tanpa `truncate` di sel tabel (pakai `break-words`). `overflow-hidden` bukan perbaikan.
+- Cek lebar: 320, 360, 390, 600, 768, 820, 1024, 1280, 1920, 2560px, plus 667x375 dan 844x390, untuk semua peran.

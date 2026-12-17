@@ -1,0 +1,496 @@
+#!/usr/bin/env bash
+# nini-check: pemeriksa standar Niniworks.
+# Hanya butuh bash + grep + sed + awk + find (node opsional, hanya untuk memastikan nini.json berupa JSON).
+# Tanpa jaringan. Hanya membaca proyek yang diperiksa; tidak pernah menulis ke sana.
+#
+# Pakai:  nini-check [--json] [--] [folder]
+# Keluar: 0 bila tidak ada pelanggaran (peringatan, pengecualian, dan yang dilewati tidak menggagalkan),
+#         1 bila ada pelanggaran, 2 bila pemakaian salah.
+
+# Skrip ini memakai fitur bash. Bila dipanggil lewat shell lain (zsh, sh), jalankan ulang dengan bash.
+NINI_NEEDS_BASH=0
+[ -z "${BASH_VERSION:-}" ] && NINI_NEEDS_BASH=1
+case ":${SHELLOPTS:-}:" in *:posix:*) NINI_NEEDS_BASH=1 ;; esac
+[ -n "${POSIXLY_CORRECT:-}" ] && NINI_NEEDS_BASH=1
+if [ "$NINI_NEEDS_BASH" = 1 ]; then
+  if [ "${NINI_REEXEC:-}" = 1 ]; then
+    echo "nini-check butuh bash biasa (bukan mode POSIX). Jalankan: env -u POSIXLY_CORRECT bash scripts/nini-check" >&2
+    exit 2
+  fi
+  if command -v bash >/dev/null 2>&1; then exec env -u SHELLOPTS -u POSIXLY_CORRECT NINI_REEXEC=1 bash "$0" "$@"; fi
+  echo "nini-check butuh bash, tetapi bash tidak ditemukan." >&2
+  exit 2
+fi
+set -u
+export LC_COLLATE=C
+
+# Satu-satunya sumber versi standar. Ubah di sini saja; tests/nini-check.sh
+# memastikan contoh nini.json di skill dan docs memakai nilai yang sama.
+NINI_STANDARD_VERSION="2.0.0"
+
+# Bandingkan prerelease sesuai aturan semver: cetak -1, 0, atau 1.
+cmp_pre() {
+  local IFS=. i=0 x y xn yn
+  local -a A B
+  A=($1); B=($2)
+  while [ $i -lt ${#A[@]} ] || [ $i -lt ${#B[@]} ]; do
+    [ $i -ge ${#A[@]} ] && { echo -1; return; }
+    [ $i -ge ${#B[@]} ] && { echo 1; return; }
+    x="${A[$i]}"; y="${B[$i]}"; xn=0; yn=0
+    [[ $x =~ ^[0-9]+$ ]] && xn=1
+    [[ $y =~ ^[0-9]+$ ]] && yn=1
+    if [ $xn -eq 1 ] && [ $yn -eq 1 ]; then
+      x=$((10#$x)); y=$((10#$y))
+      [ "$x" -lt "$y" ] && { echo -1; return; }
+      [ "$x" -gt "$y" ] && { echo 1; return; }
+    elif [ $xn -eq 1 ]; then echo -1; return
+    elif [ $yn -eq 1 ]; then echo 1; return
+    else
+      [[ "$x" < "$y" ]] && { echo -1; return; }
+      [[ "$x" > "$y" ]] && { echo 1; return; }
+    fi
+    i=$((i+1))
+  done
+  echo 0
+}
+
+# Bandingkan versi semver: cetak -1, 0, atau 1 (a dibanding b). Metadata build (+...) diabaikan.
+cmp_ver() {
+  local a="${1%%+*}" b="${2%%+*}" pa="" pb="" ca cb i x y
+  case "$a" in *-*) pa="${a#*-}" ;; esac
+  case "$b" in *-*) pb="${b#*-}" ;; esac
+  ca="${a%%-*}"; cb="${b%%-*}"
+  local IFS=.
+  set -- $ca; local a1="$1" a2="$2" a3="$3"
+  set -- $cb; local b1="$1" b2="$2" b3="$3"
+  for i in 1 2 3; do
+    eval "x=\$a$i; y=\$b$i"
+    x=$((10#$x)); y=$((10#$y))
+    if [ "$x" -lt "$y" ]; then echo -1; return; fi
+    if [ "$x" -gt "$y" ]; then echo 1; return; fi
+  done
+  if [ -n "$pa" ] && [ -z "$pb" ]; then echo -1; return; fi
+  if [ -z "$pa" ] && [ -n "$pb" ]; then echo 1; return; fi
+  if [ -z "$pa" ] && [ -z "$pb" ]; then echo 0; return; fi
+  cmp_pre "$pa" "$pb"
+}
+
+# Untuk uji: NINI_CHECK_LIB=1 source scripts/nini-check hanya memuat cmp_ver.
+if [ "${NINI_CHECK_LIB:-}" = 1 ]; then return 0 2>/dev/null || exit 0; fi
+
+JSON=0
+DIR=""
+ENDOPT=0
+for arg in "$@"; do
+  if [ $ENDOPT -eq 0 ]; then
+    case "$arg" in
+      --) ENDOPT=1; continue ;;
+      --json) JSON=1; continue ;;
+      --version) echo "nini-check, standar $NINI_STANDARD_VERSION"; exit 0 ;;
+      -h|--help)
+        cat <<HELP
+nini-check: pemeriksa standar Niniworks (standar $NINI_STANDARD_VERSION)
+
+Pakai: nini-check [--json] [--] [folder]
+  folder     folder aplikasi yang diperiksa (bawaan: folder saat ini)
+  --json     keluaran untuk mesin (JSON)
+  --version  tampilkan versi standar
+  --         akhir opsi (untuk folder yang namanya berawalan -)
+Keluar 0 bila tidak ada pelanggaran, 1 bila ada, 2 bila pemakaian salah.
+
+Pengecualian yang beralasan: tulis "nini-ignore: alasan" sebagai komentar pada baris
+yang sama atau baris tepat di atasnya. Pengecualian tetap dilaporkan, tidak disembunyikan.
+Tanpa alasan, pengecualian ditolak. Rahasia (kunci, token, .env) tidak pernah bisa
+dikecualikan; hanya di dalam folder test/tests/fixture/fixtures boleh memakai
+"nini-fixture-ignore: alasan", dan itu pun dilaporkan.
+Yang dilewati (folder diabaikan, symlink di dalam folder, berkas biner, berkas besar) dicantumkan di bagian "Dilewati".
+HELP
+        exit 0 ;;
+      -*) echo "Opsi tidak dikenal: $arg (lihat --help)" >&2; exit 2 ;;
+    esac
+  fi
+  if [ -n "$DIR" ]; then echo "Hanya satu folder yang boleh diperiksa." >&2; exit 2; fi
+  DIR="$arg"
+done
+[ -z "$DIR" ] && DIR="."
+if [ ! -d "$DIR" ]; then echo "Folder tidak ditemukan: $DIR" >&2; exit 2; fi
+ROOT="$(cd -- "$DIR" && pwd -P)"
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+for k in V W A S; do : > "$TMP/$k"; : > "$TMP/$k.t"; done
+SEP=$'\037'
+
+# ---------- pembantu ----------
+CTRL=()
+i=1
+while [ $i -lt 32 ]; do printf -v "c" "\\x$(printf '%02x' "$i")"; CTRL[$i]="$c"; i=$((i+1)); done
+unset c
+
+# Pola token/kunci API (tanpa pembatas awal), dipakai untuk memindai dan menyamarkan.
+TOKEN_CORE='ghp_[A-Za-z0-9]{30,}|gho_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|sk_live_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|eyJ[A-Za-z0-9_-]{15,}\.eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{10,}'
+QTOK='token|access_token|refresh_token|api_key|apikey|otp|password|secret'
+# Samarkan nilai rahasia: pola token, nilai setelah ?token= dan sejenisnya, argumen searchParams.set.
+# Nilai query: boleh diawali kutip (juga \" ter-escape), harus memuat huruf/angka
+# (jadi "?token=." di akhir kalimat tidak disamarkan). Nilai yang disambung sebagai
+# string berikutnya ("?token=" + "X") juga disamarkan; variabel ("?token=" + t) tidak.
+QVAL="[^&\"'\\\\ \`)}#]"
+mask() {
+  local out
+  out="$(printf '%s' "$1" | sed -E \
+    -e "s/(^|[^A-Za-z0-9])($TOKEN_CORE)/\\1***/g" \
+    -e "s/([?&]($QTOK)=)\\\\*[\"'\`][[:space:]]*\\+[[:space:]]*[\"'\`][^\"'\`]*/\\1***/g" \
+    -e "s/([?&]($QTOK)=)(\\\\*[\"'\`])?$QVAL*[A-Za-z0-9]$QVAL*/\\1***/g" \
+    -e "s/((set|append)\\([[:space:]]*[\"'\`]($QTOK)[\"'\`][[:space:]]*,[[:space:]]*)[^)]*/\\1***/g")"
+  case "$out" in *URLSearchParams*) out="$(printf '%s' "$out" | sed -E "s/(($QTOK)[\"']?[[:space:]]*[:=][[:space:]]*)[^,})]*/\\1***/g")" ;; esac
+  printf '%s' "$out"
+}
+# Hanya ASCII tercetak, untuk cuplikan baris.
+clean() { printf '%s' "$1" | LC_ALL=C tr '\t\r' '  ' | LC_ALL=C tr -c '\40-\176' '?'; }
+snippet() { local s; s="$(mask "$(clean "$1")" | sed -E 's/^[[:space:]]+//')"; printf '%s' "${s:0:140}"; }
+# Escape JSON penuh: backslash, kutip, dan semua karakter kontrol < 0x20 menjadi \uXXXX.
+json_esc() {
+  local s="$1" i c u bs='\' q='"'
+  s="${s//"$bs"/$bs$bs}"
+  s="${s//"$q"/$bs$q}"
+  i=1
+  while [ $i -lt 32 ]; do
+    c="${CTRL[$i]}"
+    case "$s" in *"$c"*) printf -v u '\\u%04x' "$i"; s="${s//"$c"/$u}" ;; esac
+    i=$((i+1))
+  done
+  printf '%s' "$s"
+}
+# Untuk teks biasa: karakter kontrol tampil sebagai ?.
+vis() {
+  local s="$1" i c
+  i=1
+  while [ $i -lt 32 ]; do
+    c="${CTRL[$i]}"
+    case "$s" in *"$c"*) s="${s//"$c"/?}" ;; esac
+    i=$((i+1))
+  done
+  printf '%s' "$s"
+}
+# rec JENIS berkas baris aturan pesan snippet
+rec() {
+  set -- "$1" "$(mask "$2")" "$3" "$4" "$(mask "$5")" "$6"
+  printf '%s\037%s\037%s\037%s\037%s\n' "$(json_esc "$2")" "$3" "$4" "$(json_esc "$5")" "$(json_esc "$6")" >> "$TMP/$1"
+  printf '%s\037%s\037%s\037%s\037%s\n' "$(vis "$2")" "$3" "$4" "$(vis "$5")" "$(vis "$6")" >> "$TMP/$1.t"
+}
+# recS berkas alasan
+recS() {
+  set -- "$(mask "$1")" "$2"
+  printf '%s\037%s\n' "$(json_esc "$1")" "$(json_esc "$2")" >> "$TMP/S"
+  printf '%s\037%s\n' "$(vis "$1")" "$(vis "$2")" >> "$TMP/S.t"
+}
+
+# Cari penanda pengecualian ($4) pada baris n (teks $3) atau baris komentar tepat di atasnya.
+# Hasil: IGN=none|ok|kosong, REASON=alasan.
+find_ignore() { # berkas n teks penanda
+  local f="$1" n="$2" text="$3" mark="$4" src="" prev
+  IGN=none; REASON=""
+  case "$text" in *"$mark"*) src="$text" ;; esac
+  if [ -z "$src" ] && [ "$n" -gt 1 ]; then
+    prev="$(sed -n "$((n-1))p" "$f" | LC_ALL=C tr -d '\000')"
+    case "$prev" in *"$mark"*)
+      if printf '%s' "$prev" | grep -qE '^[[:space:]]*(//|/\*|\{/\*|<!--|#|\*)'; then src="$prev"; fi ;;
+    esac
+  fi
+  [ -z "$src" ] && return 0
+  REASON="${src#*"$mark"}"
+  REASON="$(printf '%s' "$REASON" | sed -E 's/(\*\/|-->|\}).*$//; s/^[[:space:]]+//; s/[[:space:]]+$//')"
+  REASON="$(mask "$(clean "$REASON")")"
+  if [ -z "$REASON" ]; then IGN=kosong; else IGN=ok; fi
+}
+
+# Catat satu temuan biasa, dengan memperhatikan "nini-ignore:".
+report() { # berkas rel n aturan pesan teks
+  local f="$1" rel="$2" n="$3" rule="$4" msg="$5" text="$6"
+  find_ignore "$f" "$n" "$text" "nini-ignore:"
+  case "$IGN" in
+    ok) rec A "$rel" "$n" "$rule" "$REASON" "$(snippet "$text")" ;;
+    kosong)
+      rec V "$rel" "$n" "$rule" "$msg" "$(snippet "$text")"
+      rec V "$rel" "$n" "ignore-tanpa-alasan" "nini-ignore harus menyertakan alasan, contoh: // nini-ignore: dipakai pustaka pihak ketiga." "$(snippet "$text")" ;;
+    *) rec V "$rel" "$n" "$rule" "$msg" "$(snippet "$text")" ;;
+  esac
+}
+
+# Temuan rahasia: TIDAK bisa di-nini-ignore. Hanya di folder test/fixture boleh "nini-fixture-ignore:".
+report_secret() { # berkas rel n aturan pesan teks-asli
+  local f="$1" rel="$2" n="$3" rule="$4" msg="$5" text="$6" infix=0
+  case "/$rel" in */test/*|*/tests/*|*/__tests__/*|*/fixture/*|*/fixtures/*) infix=1 ;; esac
+  IGN=none
+  [ $infix -eq 1 ] && find_ignore "$f" "$n" "$text" "nini-fixture-ignore:"
+  if [ "$IGN" = ok ]; then rec A "$rel" "$n" "$rule" "$REASON" "(isi disembunyikan)"
+  else
+    rec V "$rel" "$n" "$rule" "$msg" "(isi disembunyikan)"
+    [ "$IGN" = kosong ] && rec V "$rel" "$n" "ignore-tanpa-alasan" "nini-fixture-ignore harus menyertakan alasan." "(isi disembunyikan)"
+  fi
+}
+
+# Jalankan grep pada berkas, laporkan tiap baris yang cocok.
+scan() { # berkas rel aturan pesan pola
+  local f="$1" rel="$2" rule="$3" msg="$4" pat="$5" hit n text
+  while IFS= read -r hit; do
+    [ -z "$hit" ] && continue
+    n="${hit%%:*}"; text="${hit#*:}"
+    report "$f" "$rel" "$n" "$rule" "$msg" "$text"
+  done < <(LC_ALL=C grep -naE -- "$pat" "$f" 2>/dev/null)
+}
+
+# Hapus komentar (// di awal atau setelah spasi, /* */, <!-- -->) tanpa mengubah nomor baris.
+strip_comments() {
+  awk '
+  { line=$0; out=""; n=length(line); i=1; q=""
+    while (i<=n) {
+      if (inb=="c") { if (substr(line,i,2)=="*/") { inb=""; i+=2 } else i++; continue }
+      if (inb=="h") { if (substr(line,i,3)=="-->") { inb=""; i+=3 } else i++; continue }
+      ch=substr(line,i,1)
+      if (q!="") { out=out ch; if (ch=="\\") { i++; out=out substr(line,i,1) } else if (ch==q) q=""; i++; continue }
+      if (ch=="\"" || ch=="\x27" || ch=="`") { q=ch; out=out ch; i++; continue }
+      t2=substr(line,i,2)
+      if (t2=="/*") { inb="c"; i+=2; continue }
+      if (substr(line,i,4)=="<!--") { inb="h"; i+=4; continue }
+      if (t2=="//" && (i==1 || substr(line,i-1,1) ~ /[[:space:]]/)) break
+      out=out substr(line,i,1); i++
+    }
+    print out }' "$1"
+}
+
+# Byte NUL: bash tidak bisa menyimpannya dan grep menganggap berkasnya biner
+# ("Binary file ... matches" merusak nomor baris dan JSON). Baca salinan tanpa NUL;
+# nomor baris tetap sama karena NUL bukan akhir baris.
+has_nul() { [ "$(LC_ALL=C tr -dc '\000' < "$1" 2>/dev/null | head -c 1 | wc -c | tr -d ' ')" != 0 ]; }
+src_for() { # berkas -> SRC
+  SRC="$1"
+  if has_nul "$1"; then SRC="$TMP/nul"; LC_ALL=C tr -d '\000' < "$1" > "$SRC"; fi
+}
+
+# ---------- daftar berkas ----------
+PRUNE=( -mindepth 1 \( -name node_modules -o -name .next -o -name out -o -name .git -o -name dist -o -name build -o -name coverage -o -name test-results -o -name .superpowers -o -path '*/public/r' \) -prune )
+MAXSTYLE=1048576
+
+# Daftar folder yang diabaikan (dicantumkan, tidak disembunyikan)
+while IFS= read -r -d '' d; do
+  recS "${d#"$ROOT"/}" "folder diabaikan (node_modules, .next, out, .git, dist, build, coverage, test-results, .superpowers, public/r)"
+done < <(find -H "$ROOT" "${PRUNE[@]}" -print0)
+NOPRUNE=( -mindepth 1 \( -name node_modules -o -name .next -o -name out -o -name .git -o -name dist -o -name build -o -name coverage -o -name test-results -o -name .superpowers -o -path '*/public/r' \) -prune -o )
+# Symlink di dalam folder tidak diikuti (bisa menunjuk ke luar proyek); dicantumkan, tidak disembunyikan.
+while IFS= read -r -d '' l; do
+  recS "${l#"$ROOT"/}" "symlink di dalam folder: tidak diikuti, isinya tidak diperiksa"
+done < <(find -H "$ROOT" "${NOPRUNE[@]}" -type l -print0)
+
+# ---------- 1. nini.json ----------
+NJ="$ROOT/nini.json"
+if [ ! -f "$NJ" ]; then
+  rec V "nini.json" 0 "nini-json" "nini.json tidak ada. Buat di root aplikasi: {\"standard\":\"$NINI_STANDARD_VERSION\",\"profile\":\"web\",\"gaya\":\"pro\"}." ""
+else
+  njtext="$(tr -d '\n\r' < "$NJ")"
+  njvalid=1
+  if command -v node >/dev/null 2>&1; then
+    node -e 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))' "$NJ" >/dev/null 2>&1 || njvalid=0
+  fi
+  getkey() { printf '%s' "$njtext" | sed -nE "s/.*\"$1\"[[:space:]]*:[[:space:]]*\"([^\"]*)\".*/\1/p"; }
+  if [ $njvalid -eq 0 ]; then
+    rec V "nini.json" 1 "nini-json" "nini.json tidak valid (bukan JSON yang benar)." ""
+  else
+    std="$(getkey standard)"; prof="$(getkey profile)"; gaya="$(getkey gaya)"
+    if [ -z "$std" ]; then
+      rec V "nini.json" 1 "nini-json" "nini.json tidak memuat \"standard\"." ""
+    elif ! printf '%s' "$std" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$'; then
+      rec V "nini.json" 1 "nini-json" "Versi standar \"$(clean "$std")\" tidak valid; pakai bentuk 2.0.0." ""
+    elif [ "$(cmp_ver "$std" "$NINI_STANDARD_VERSION")" = "-1" ]; then
+      rec W "nini.json" 1 "standar-lama" "Versi standar aplikasi ($std) lebih lama dari $NINI_STANDARD_VERSION. Baca perubahan standar, perbarui, lalu ubah nini.json." ""
+    fi
+    case "$prof" in web|kiosk) ;; *) rec V "nini.json" 1 "nini-json" "\"profile\" harus web atau kiosk." "" ;; esac
+    case "$gaya" in pro|fun) ;; *) rec V "nini.json" 1 "nini-json" "\"gaya\" harus pro atau fun." "" ;; esac
+  fi
+fi
+
+# ---------- 2. aturan per berkas kode ----------
+HEXV='#([0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})([^0-9A-Za-z_-]|$)'
+Q="'"; BT='`'
+COLOR_CAND="[]:\"$Q$BT(=,[][[:space:]]*$HEXV|:[^;{]*([[:space:]]|solid|dashed|dotted|double|groove|ridge|inset|outset)$HEXV|(^|[^A-Za-z0-9_-])(rgba?|hsla?)\\([[:space:]]*[0-9.]"
+QUERY_RE="[?&]($QTOK)=|(searchParams|URLSearchParams|params)\\.(set|append)\\([[:space:]]*[\"$Q$BT]($QTOK)[\"$Q$BT]|URLSearchParams\\(.*($QTOK)[\"$Q]?[[:space:]]*[:=,]"
+KIT_SEEN="|"
+
+color_ok() { # teks: masih warna setelah menyingkirkan jangkar href/url(#)?
+  local t="$1" s
+  s="$(printf '%s' "$t" | sed -E "s/(href|xlinkHref)=\\{?[\"'][^\"']*[\"']\\}?//g; s/url\\(#[^)]*\\)//g")"
+  printf '%s' "$s" | grep -qE -- "$COLOR_CAND" || return 1
+  # baris selektor CSS (diakhiri {, tanpa ; dan tanpa ": #warna") bukan warna
+  if printf '%s' "$s" | grep -qE '\{[[:space:]]*$' && ! printf '%s' "$s" | grep -q ';' && ! printf '%s' "$s" | grep -qE ':[[:space:]]*#'; then return 1; fi
+  return 0
+}
+
+while IFS= read -r -d '' f; do
+  rel="${f#"$ROOT"/}"
+  base="${f##*/}"
+  src_for "$f"; g="$SRC"
+  # Query token berlaku di mana saja (termasuk kit); aturan gaya tidak untuk kit dan tokens.css.
+  scan "$g" "$rel" query-token "Token di query string. Taruh token di path atau badan permintaan, bukan di ?token=." "$QUERY_RE"
+  case "/$rel" in
+    */ui/niniworks/*)
+      kd="${rel%%ui/niniworks/*}ui/niniworks"
+      case "$KIT_SEEN" in *"|$kd|"*) ;; *) KIT_SEEN="$KIT_SEEN$kd|"; recS "$kd/" "kit Niniworks: aturan gaya tidak berlaku (rahasia dan query-token tetap diperiksa)" ;; esac
+      continue ;;
+  esac
+  if [ "$base" = "tokens.css" ]; then recS "$rel" "tokens.css: tempat warna boleh didefinisikan"; continue; fi
+  if [ "$(wc -c < "$f" | tr -d ' ')" -gt $MAXSTYLE ]; then
+    recS "$rel" "lebih dari 1 MB: aturan gaya (warna, tombol, input) tidak diperiksa; rahasia dan query-token tetap diperiksa"
+    continue
+  fi
+  while IFS= read -r hit; do
+    [ -z "$hit" ] && continue
+    color_ok "${hit#*:}" || continue
+    report "$g" "$rel" "${hit%%:*}" raw-color "Warna hex di luar token (juga rgb() dan hsl()). Pakai variabel warna dari tokens.css (var(--...))." "${hit#*:}"
+  done < <(LC_ALL=C grep -naE -- "$COLOR_CAND" "$g" 2>/dev/null)
+  scan "$g" "$rel" raw-password-input "Input password buatan sendiri. Pakai PasswordInput (tombol lihat, anti salin ke log)." \
+    'type[=:][[:space:]]*(\{[^}]*)?.password.'
+  MONEY_SEEN=" "
+  while IFS= read -r hit; do
+    [ -z "$hit" ] && continue
+    MONEY_SEEN="$MONEY_SEEN${hit%%:*} "
+    report "$g" "$rel" "${hit%%:*}" raw-money-input "Input uang atau desimal buatan sendiri. Pakai MoneyInput atau DecimalInput." "${hit#*:}"
+  done < <(LC_ALL=C grep -naE 'inputMode[=:][[:space:]]*\{?.decimal' "$g" 2>/dev/null)
+  while IFS= read -r hit; do
+    [ -z "$hit" ] && continue
+    case "$MONEY_SEEN" in *" ${hit%%:*} "*) continue ;; esac
+    report "$g" "$rel" "${hit%%:*}" raw-money-input "Input uang atau desimal buatan sendiri. Pakai MoneyInput atau DecimalInput." "${hit#*:}"
+  done < <(LC_ALL=C grep -naE 'type=.number.' "$g" 2>/dev/null | grep -iE '(harga|price|amount|nominal|rupiah|biaya|total)')
+  scan "$g" "$rel" raw-button "Tombol buatan sendiri. Pakai Button atau buttonClass dari kit." '<button([[:space:]>]|$)'
+  while IFS= read -r hit; do
+    [ -z "$hit" ] && continue
+    n="${hit%%:*}"; text="${hit#*:}"
+    if printf '%s' "$text" | grep -qE '<input[[:space:]]*$'; then
+      sed -n "$((n+1)),$((n+6))p" "$g" | grep -qE 'type=.(hidden|checkbox|radio|file|range|password)|inputMode=.decimal' && continue
+    fi
+    report "$g" "$rel" "$n" raw-input "Input buatan sendiri. Pakai Input, Textarea, Select, Checkbox, atau Switch dari kit." "$text"
+  done < <(LC_ALL=C grep -naE '<input([[:space:]/>]|$)' "$g" 2>/dev/null | grep -vE 'type=.(hidden|checkbox|radio|file|range|password)|inputMode=.decimal|type[=:][[:space:]]*\{[^}]*password')
+done < <(find -H "$ROOT" "${NOPRUNE[@]}" -type f \( -iname '*.ts' -o -iname '*.tsx' -o -iname '*.js' -o -iname '*.jsx' -o -iname '*.mjs' -o -iname '*.cjs' -o -iname '*.mts' -o -iname '*.cts' -o -iname '*.css' -o -iname '*.scss' -o -iname '*.html' -o -iname '*.vue' -o -iname '*.svelte' \) -print0)
+
+# ---------- 3. data-gaya pada <html> (komentar diabaikan) ----------
+found_html=0
+# <html> utuh (bukan <htmlfoo>), data-gaya utuh (bukan data-gayanya atau xdata-gaya).
+HTML_OPEN='<html([[:space:]>/]|$)'
+while IFS= read -r -d '' f; do
+  src_for "$f"; strip_comments "$SRC" > "$TMP/strip" 2>/dev/null
+  grep -qaE "$HTML_OPEN" "$TMP/strip" || continue
+  found_html=1
+  rel="${f#"$ROOT"/}"
+  if ! tr '\n' ' ' < "$TMP/strip" | grep -oaE '<html([[:space:]/]([^>]|=>)*)?>?' | grep -qaE '(^|[[:space:]])data-gaya([[:space:]]*=|[[:space:]/>]|$)'; then
+    n="$(grep -naE "$HTML_OPEN" "$TMP/strip" | head -1 | cut -d: -f1)"; text="$(sed -n "${n}p" "$f" | tr -d '\000')"
+    report "$f" "$rel" "$n" data-gaya "Elemen <html> tanpa data-gaya. Pasang data-gaya=\"pro\" atau \"fun\" pada <html> (readGaya(nini)); tanpa itu token gaya tidak berlaku." "$text"
+  fi
+done < <(find -H "$ROOT" "${NOPRUNE[@]}" -type f \( -name 'layout.tsx' -o -name 'layout.jsx' -o -name 'layout.js' -o -name 'index.html' \) -print0)
+if [ $found_html -eq 0 ]; then
+  rec V "(proyek)" 0 "data-gaya" "Tidak ada layout dengan <html> (app/layout.tsx atau index.html), jadi data-gaya tidak bisa diperiksa. Pasang data-gaya di <html>." ""
+fi
+
+# ---------- 4. rahasia (tanpa batas ukuran, grep mengalir) ----------
+TOKEN_RE="(^|[^A-Za-z0-9])($TOKEN_CORE)"
+KEY_RE='-----BEGIN ([A-Z]+ )*PRIVATE KEY-----'
+is_real_env() {
+  case "$1" in
+    .env.example|.env.sample|.env.template|.env.dist|.env.*.example|.env.*.sample) return 1 ;;
+    .env|.env.*) return 0 ;;
+  esac
+  return 1
+}
+while IFS= read -r -d '' f; do
+  base="${f##*/}"
+  rel="${f#"$ROOT"/}"
+  [ -s "$f" ] || continue
+  if is_real_env "$base"; then recS "$rel" ".env lokal: isinya tidak dibaca, hanya status git-nya diperiksa (secret-env)"; continue; fi
+  case "$base" in package-lock.json|pnpm-lock.yaml|yarn.lock|bun.lock|*.tsbuildinfo|*.min.js) recS "$rel" "berkas kunci atau hasil build: tidak diperiksa isinya"; continue ;; esac
+  # Byte NUL tidak menyembunyikan rahasia: berkas biner tetap dipindai pola rahasianya (tanpa NUL).
+  src_for "$f"
+  [ "$SRC" != "$f" ] && recS "$rel" "berkas biner (berisi byte NUL): hanya pola rahasia yang diperiksa (NUL dibuang)"
+  while IFS= read -r hit; do
+    [ -z "$hit" ] && continue
+    report_secret "$SRC" "$rel" "${hit%%:*}" secret-key "Kunci privat ada di berkas. Cabut kunci itu, simpan di luar repo, dan jangan di-commit." "${hit#*:}"
+  done < <(LC_ALL=C grep -naE -- "$KEY_RE" "$SRC" 2>/dev/null)
+  while IFS= read -r hit; do
+    [ -z "$hit" ] && continue
+    report_secret "$SRC" "$rel" "${hit%%:*}" secret-token "Pola token atau kunci API ada di berkas. Cabut token itu dan pindahkan ke .env." "${hit#*:}"
+  done < <(LC_ALL=C grep -naE -- "$TOKEN_RE" "$SRC" 2>/dev/null)
+done < <(find -H "$ROOT" "${NOPRUNE[@]}" -type f -print0)
+
+# .env: tidak boleh dilacak git, dan harus diabaikan git
+ISGIT=0
+if command -v git >/dev/null 2>&1 && git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then ISGIT=1; fi
+while IFS= read -r -d '' f; do
+  base="${f##*/}"
+  is_real_env "$base" || continue
+  rel="${f#"$ROOT"/}"
+  if [ $ISGIT -eq 1 ]; then
+    if [ -n "$(git -C "$ROOT" ls-files -- "$rel" 2>/dev/null)" ]; then
+      rec V "$rel" 0 secret-env "$rel dilacak git (sudah di-commit). Keluarkan dari git (git rm --cached), anggap isinya bocor, dan ganti semua rahasianya." ""
+    elif ! git -C "$ROOT" check-ignore -q -- "$rel" 2>/dev/null; then
+      rec V "$rel" 0 secret-env "$rel belum diabaikan git. Tambahkan .env dan .env.* ke .gitignore sebelum commit." ""
+    fi
+  elif ! grep -qE '^/?\.env' "$ROOT/.gitignore" 2>/dev/null; then
+    rec V "$rel" 0 secret-env "$rel ada tetapi .gitignore tidak mengecualikannya. Tambahkan .env dan .env.* ke .gitignore." ""
+  fi
+done < <(find -H "$ROOT" "${NOPRUNE[@]}" -type f \( -name '.env' -o -name '.env.*' \) -print0)
+
+# ---------- keluaran ----------
+cnt() { wc -l < "$1" | tr -d ' '; }
+nV=$(cnt "$TMP/V"); nW=$(cnt "$TMP/W"); nA=$(cnt "$TMP/A"); nS=$(cnt "$TMP/S")
+
+if [ $JSON -eq 1 ]; then
+  emit() { # berkas-jenis nama bentuk(v|a|s)
+    local first=1 file line rule msg snip
+    printf '"%s":[' "$2"
+    if [ "$3" = s ]; then
+      while IFS="$SEP" read -r file msg; do
+        [ $first -eq 0 ] && printf ','
+        first=0
+        printf '{"file":"%s","reason":"%s"}' "$file" "$msg"
+      done < "$1"
+    else
+      while IFS="$SEP" read -r file line rule msg snip; do
+        [ $first -eq 0 ] && printf ','
+        first=0
+        if [ "$3" = a ]; then printf '{"file":"%s","line":%s,"rule":"%s","reason":"%s"}' "$file" "$line" "$rule" "$msg"
+        else printf '{"file":"%s","line":%s,"rule":"%s","message":"%s","text":"%s"}' "$file" "$line" "$rule" "$msg" "$snip"; fi
+      done < "$1"
+    fi
+    printf ']'
+  }
+  ok=true; [ "$nV" -gt 0 ] && ok=false
+  printf '{"standard":"%s","dir":"%s","ok":%s,' "$NINI_STANDARD_VERSION" "$(json_esc "$(mask "$ROOT")")" "$ok"
+  emit "$TMP/V" violations v; printf ','
+  emit "$TMP/W" warnings v; printf ','
+  emit "$TMP/A" allowed a; printf ','
+  emit "$TMP/S" skipped s
+  printf '}\n'
+else
+  echo "nini-check (standar $NINI_STANDARD_VERSION) memeriksa: $(vis "$(mask "$ROOT")")"
+  show() { # berkas bentuk
+    local file line rule msg snip loc
+    if [ "$2" = s ]; then
+      while IFS="$SEP" read -r file msg; do echo "  $file  $msg"; done < "$1"
+      return
+    fi
+    while IFS="$SEP" read -r file line rule msg snip; do
+      loc="$file"; [ "$line" != "0" ] && loc="$file:$line"
+      if [ "$2" = a ]; then echo "  $loc  [$rule]  alasan: $msg"
+      else
+        echo "  $loc  [$rule]  $msg"
+        [ -n "$snip" ] && echo "      > $snip"
+      fi
+    done < "$1"
+  }
+  if [ "$nV" -gt 0 ]; then echo; echo "PELANGGARAN ($nV)"; show "$TMP/V.t" v; fi
+  if [ "$nW" -gt 0 ]; then echo; echo "PERINGATAN ($nW)"; show "$TMP/W.t" v; fi
+  if [ "$nA" -gt 0 ]; then echo; echo "Pengecualian yang diizinkan ($nA)"; show "$TMP/A.t" a; fi
+  if [ "$nS" -gt 0 ]; then echo; echo "Dilewati ($nS)"; show "$TMP/S.t" s; fi
+  echo
+  if [ "$nV" -eq 0 ]; then echo "HASIL: LOLOS ($nW peringatan, $nA pengecualian, $nS dilewati)"
+  else echo "HASIL: GAGAL ($nV pelanggaran, $nW peringatan, $nA pengecualian, $nS dilewati)"; fi
+fi
+[ "$nV" -eq 0 ] && exit 0
+exit 1
