@@ -284,6 +284,7 @@ done < <(find -H "$ROOT" "${NOPRUNE[@]}" -type l -print0)
 
 # ---------- 1. nini.json ----------
 NJ="$ROOT/nini.json"
+prof=""
 if [ ! -f "$NJ" ]; then
   rec V "nini.json" 0 "nini-json" "nini.json tidak ada. Buat di root aplikasi: {\"standard\":\"$NINI_STANDARD_VERSION\",\"profile\":\"web\",\"gaya\":\"pro\"}." ""
 else
@@ -389,7 +390,37 @@ if [ $found_html -eq 0 ]; then
   rec V "(proyek)" 0 "data-gaya" "Tidak ada layout dengan <html> (app/layout.tsx atau index.html), jadi data-gaya tidak bisa diperiksa. Pasang data-gaya di <html>." ""
 fi
 
-# ---------- 4. rahasia (tanpa batas ukuran, grep mengalir) ----------
+# ---------- 4. gambar pratinjau link, profil web (komentar, kit, dan berkas test diabaikan) ----------
+# openGraph: { ... images ... } dengan kurung kurawal seimbang.
+og_images() { # berkas -> 0 bila ada
+  tr '\n' ' ' < "$1" | awk '{
+    s=$0
+    while (match(s, /openGraph[[:space:]]*:[[:space:]]*[{]/)) {
+      s=substr(s, RSTART+RLENGTH); d=1; i=0
+      while (d>0 && i<length(s)) { i++; c=substr(s,i,1); if (c=="{") d++; else if (c=="}") d-- }
+      if (substr(s,1,i) ~ /(^|[^A-Za-z0-9_])images[[:space:]]*[:,}]/) { found=1; exit }
+    }
+  } END { exit !found }'
+}
+if [ "$prof" = web ]; then
+  og_img=0; og_base=0
+  while IFS= read -r -d '' f; do
+    rel="${f#"$ROOT"/}"
+    case "/$rel" in */ui/niniworks/*|*/test/*|*/tests/*|*/__tests__/*|*/fixtures/*|*.test.*|*.spec.*) continue ;; esac
+    case "/$rel" in */app/*opengraph-image.*) case "${f##*/}" in opengraph-image.*) og_img=1 ;; esac ;; esac
+    case "$f" in *.[tj]s|*.[tj]sx|*.mjs) ;; *) continue ;; esac
+    LC_ALL=C grep -qaE 'openGraph|ninimetadata|metadataBase' "$f" || continue
+    src_for "$f"; strip_comments "$SRC" > "$TMP/strip" 2>/dev/null
+    # ninimetadata() sudah berisi metadataBase dan gambar.
+    grep -qaE '(^|[^A-Za-z0-9_])ninimetadata[[:space:]]*\(' "$TMP/strip" && { og_img=1; og_base=1; }
+    grep -qaE '(^|[^A-Za-z0-9_])metadataBase[[:space:]]*([:=,}]|$)' "$TMP/strip" && og_base=1
+    og_images "$TMP/strip" && og_img=1
+  done < <(find -H "$ROOT" "${NOPRUNE[@]}" -type f -print0)
+  [ $og_img -eq 1 ] || rec V "(proyek)" 0 "og-image" "Tidak ada gambar pratinjau link. Tambah app/opengraph-image, openGraph.images, atau ninimetadata(). Aplikasi klien memakai nama atau logo klien." ""
+  [ $og_base -eq 1 ] || rec V "(proyek)" 0 "og-image" "Tidak ada metadataBase, jadi alamat gambar pratinjau tidak lengkap. Isi metadataBase di metadata layout." ""
+fi
+
+# ---------- 5. rahasia (tanpa batas ukuran, grep mengalir) ----------
 TOKEN_RE="(^|[^A-Za-z0-9])($TOKEN_CORE)"
 KEY_RE='-----BEGIN ([A-Z]+ )*PRIVATE KEY-----'
 is_real_env() {

@@ -52,7 +52,7 @@ run --json "$FX/warnings/standar-lama"
 expect "json versi lama" 0 '"ok":true' '"rule":"standar-lama"'
 
 # perbandingan semver: 2.10.0 > 2.9.0, dan versi lebih baru tidak diperingatkan
-mkdir -p "$T/sv/src/app"; cp "$FX/clean/src/app/layout.tsx" "$T/sv/src/app/"
+mkdir -p "$T/sv/src/app"; cp "$FX/clean/src/app/layout.tsx" "$FX/clean/src/app/meta.ts" "$T/sv/src/app/"
 for pair in "2.9.9:ok" "2.0.0:ok" "2.10.0:ok" "10.0.0:ok" "1.99.99:lama" "2.0.0-beta.1:lama"; do
   ver="${pair%%:*}"; want="${pair##*:}"
   printf '{ "standard": "%s", "profile": "web", "gaya": "pro" }\n' "$ver" > "$T/sv/nini.json"
@@ -321,6 +321,51 @@ rm "$T/m3/src/app/n.tsx"
 printf 'teks\000\nAKIA%s\n' "ABCDEFGHIJKLMNOP" > "$T/m3/catatan.txt"
 run "$T/m3"; expect "NUL tidak menyembunyikan rahasia" 1 "[secret-token]" "catatan.txt:2"
 rm -r "$T/m3" "$T/m3out"
+
+# ---- gambar pratinjau link (profil web) ----
+OG="$T/og"; mkdir -p "$OG"; cp -R "$FX/clean/." "$OG/"; rm -f "$OG/src/app/meta.ts"
+META="$OG/src/app/meta.ts"
+BASE='metadataBase: new URL("https://toko.example")'
+og() { # nama isi-meta(kosong=tanpa berkas) ok|gagal
+  [ -n "$2" ] && printf '%s\n' "$2" > "$META"
+  run "$OG"
+  if [ "$3" = ok ]; then [ $RC -eq 0 ] && ! has "[og-image]" && ok "$1" || bad "$1 (exit $RC)"
+  else [ $RC -eq 1 ] && has "[og-image]" && ok "$1" || bad "$1 (exit $RC)"; fi
+  rm -f "$META"
+}
+og "web tanpa gambar pratinjau gagal" "" gagal
+run --json "$OG"; expect "json og-image" 1 '"ok":false' '"rule":"og-image"'
+og "openGraph.images + metadataBase lolos" "export const metadata = { $BASE, openGraph: { images: [\"/og.png\"] } };" ok
+og "openGraph multibaris bersarang lolos" "export const metadata = {
+  $BASE,
+  openGraph: {
+    siteName: \`Toko \${nama}\`,
+    images: [{ url: \"/og.png\", width: 1200 }],
+  },
+};" ok
+og "ninimetadata( saja lolos (sudah berisi metadataBase)" 'export const metadata = ninimetadata({ appName: "Toko", baseUrl: "https://toko.example" });' ok
+og "gambar tanpa metadataBase gagal" 'export const metadata = { openGraph: { images: ["/og.png"] } };' gagal
+og "metadataBase tanpa gambar gagal" "export const metadata = { $BASE, openGraph: { title: \"Toko\" } };" gagal
+og "images di luar openGraph tidak dihitung" "export const metadata = { $BASE, openGraph: { title: \"Toko\" } };
+export const config = { images: [] };" gagal
+og "komentar tidak dihitung" "// export const metadata = ninimetadata({});
+/* $BASE, openGraph: { images: [] } */" gagal
+mkdir -p "$OG/src/ui/niniworks"
+printf 'export function ninimetadata(a) { return { metadataBase: 1, openGraph: { images: [] } }; }\n' > "$OG/src/ui/niniworks/identity.ts"
+og "definisi ninimetadata di kit tidak dihitung" "" gagal
+printf 'export default function Image() { return null; }\n' > "$OG/src/app/opengraph-image.tsx"
+og "opengraph-image + metadataBase lolos" "export const metadata = { $BASE };" ok
+og "opengraph-image tanpa metadataBase gagal" "" gagal
+rm "$OG/src/app/opengraph-image.tsx"
+: > "$OG/src/app/opengraph-image.png"
+og "opengraph-image.png statis dihitung" "export const metadata = { $BASE };" ok
+rm "$OG/src/app/opengraph-image.png"
+mkdir -p "$OG/public"; : > "$OG/public/opengraph-image.png"
+og "opengraph-image di luar app/ tidak dihitung" "export const metadata = { $BASE };" gagal
+rm -r "$OG/public"
+printf '{ "standard": "2.0.0", "profile": "kiosk", "gaya": "pro" }\n' > "$OG/nini.json"
+og "profil kiosk tidak diwajibkan" "" ok
+
 
 echo
 if [ "$FAILS" -eq 0 ]; then echo "SEMUA LOLOS"; else echo "$FAILS GAGAL"; exit 1; fi

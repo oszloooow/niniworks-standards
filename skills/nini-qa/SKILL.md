@@ -22,6 +22,7 @@ Gerbang sebelum deploy. Jalankan sendiri dan tempel hasilnya; jangan klaim lolos
 - SMTP gagal saat lupa password: jawaban layar sama.
 - OTP kedaluwarsa saat mengetik password baru: pesan dan kirim ulang, password tidak hilang.
 - Data antar pengguna tidak bocor; aksi tanpa izin ditolak server.
+- Profil `web`, di alamat yang sudah terpasang: tempel alamat aplikasi di WhatsApp, gambar pratinjau muncul dengan nama atau logo yang benar. Sebelum deploy butir ini dicatat "belum diuji", lalu diuji setelah deploy.
 
 ## Panduan
 - `guides/test.md`: apa yang diuji dan bagaimana

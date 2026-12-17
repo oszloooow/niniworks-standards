@@ -17,6 +17,7 @@ Yang diperiksa:
 - `nini-json`: `nini.json` ada, valid, memuat `standard`, `profile` (`web` atau `kiosk`), dan `gaya` (`pro` atau `fun`).
 - `standar-lama` (peringatan, tidak menggagalkan): `standard` di `nini.json` lebih lama dari versi pemeriksa (perbandingan semver, 2.10.0 lebih baru dari 2.9.0).
 - `data-gaya`: `<html>` di layout tanpa `data-gaya`.
+- `og-image` (hanya profil `web`): harus ada `app/opengraph-image`, `openGraph.images`, atau `ninimetadata()`, dan `metadataBase` (sudah termasuk di `ninimetadata()`). Pemeriksa hanya melihat kode; gambarnya tetap diuji di WhatsApp.
 - `secret-env`, `secret-key`, `secret-token`: `.env` dilacak atau tidak diabaikan git, kunci privat, pola token API. Nilainya tidak pernah dicetak.
 - `query-token`: token, password, atau kode di query string (`?token=`).
 - Dilewati: `node_modules`, `.next`, `out`, `.git`, `dist`, `build`, `coverage`, `public/r`.
