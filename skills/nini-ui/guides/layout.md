@@ -14,6 +14,7 @@ Status bersudut 6px dan tidak pernah berbayangan. Komponen dan props sama; beda 
 
 ## Susunan
 - Sidebar (desktop): logo di atas, menu per grup, badge angka, menu tak diizinkan disembunyikan (`visibleNav`), bisa diciutkan dan diingat. Kredit di bawah.
+- Sidebar harus muat tanpa digulir di 1024x768 dengan 12 menu; tautan logo dan semua tombolnya tetap 44px. Jangan memangkas tinggi tombol, rapatkan jarak antarmenu.
 - Topbar: judul halaman di kiri; `NotificationMenu` dan `AccountMenu` (profil, ganti password, keluar) di kanan.
 - HP: 4 menu utama di bawah + "Lainnya". Tablet: sidebar ikon. Pakai `AppShell`.
 - Login: dua panel (identitas kiri, form kanan); HP satu kolom (`AuthLayout`).
