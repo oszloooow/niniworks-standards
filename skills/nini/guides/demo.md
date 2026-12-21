@@ -35,7 +35,31 @@ Acuan resmi pembuatan demo site Niniworks adalah **NiniCafe** (`cafe.niniworks.c
 - Injeksikan lewat router/wrapper demo di sisi server atau komponen yang digerbang `DEMO_MODE`, sehingga kode aplikasi produksi tidak ketambahan chrome demo.
 - `POST /api/demo/reset` hanya mereset sesi/data demo pemanggil, lalu perbarui cookie sesi agar halaman bisa langsung di-reload tanpa diminta login ulang.
 
-## 6. Deploy Terpisah & Tautan Landing
+## 6. Cara Pakai (Untuk Pengunjung & Developer)
+
+### Untuk Pengunjung Demo Hub
+1. Buka halaman utama demo (mis. `https://cafe.niniworks.com/`) tanpa perlu login.
+2. Pilih kartu peran atau modul yang ingin dicoba (mis. **Self-Order**, **Kasir / POS**, **Admin / Owner**, atau **Jadwal**).
+3. Bebas tambah, ubah, atau hapus data contoh — semua perubahan **hanya tersimpan di sesi browser kamu sendiri** dan tidak memengaruhi pengunjung lain atau data produksi.
+4. Gunakan bar mengambang (`Demo · <Modul> · Reset`) di pojok layar untuk pindah peran dengan cepat.
+5. Klik **Reset Data Demo** kapan saja bila ingin mengembalikan data ke kondisi seed awal.
+
+### Struktur Visual Demo Hub yang Direkomendasikan
+- **Header ringkas:** ikon + nama produk + subtitel singkat + badge `Mode Demo Interaktif`.
+- **Hero utama:** judul langsung ke inti ("Coba alur ... lengkap tanpa login"), 1 kalimat penjelasan, dan kotak catatan bahwa data terisolasi khusus sesi browser.
+- **Grid kartu peran seimbang:** hindari baris gantung `3 + 1` di desktop (pakai `2×2` untuk 4 kartu atau `4×1` bila layar cukup lebar). Tiap kartu punya badge peran, judul, deskripsi 2 baris, dan tombol CTA jelas.
+- **Panel bawah:** tombol `Reset Data Demo` + tautan `Kembali ke Niniworks`.
+- **Footer minimal:** keterangan bagian dari seri demo Niniworks + info auto-cleanup saat tidak aktif.
+
+### Checklist Implementasi untuk Developer / Agent
+1. Tambahkan flag `DEMO_MODE=true` di config server (pastikan default `false` dan tolak start bila DB berakhiran `_prod`).
+2. Buat `seed-demo.ts` yang idempoten dengan data realistis berlabel peran (tanpa nama pribadi).
+3. Bungkus aplikasi dalam session manager berbatas (TTL + LRU) atau schema/storage terpisah per pengunjung.
+4. Pasang route `/` (Demo Hub), `GET /demo/enter?target=<peran>` (auto-set cookie sesi), dan `POST /api/demo/reset` (reset sesi pemanggil + perbarui cookie sesi).
+5. Injeksi bar switcher hanya pada response HTML saat `DEMO_MODE=true`.
+6. Deploy di folder, port, dan proses PM2 terpisah dari aplikasi live klien.
+
+## 7. Deploy Terpisah & Tautan Landing
 - Bangun dan jalankan proses demo dari folder/port terpisah (mis. `/var/www/cafe-demo`, PM2 `cafe-demo`, port `3007`) sehingga aplikasi live klien tidak perlu di-restart atau disentuh.
 - Pasang `noindex, nofollow` pada Demo Hub dan aplikasi demo operasional agar tidak bersaing dengan halaman utama.
 - Kartu di `niniworks.com` diarahkan ke Demo Hub `/` dan memakai screenshot halaman yang sudah terisi penuh (bukan halaman kosong, error 404, atau form login).
