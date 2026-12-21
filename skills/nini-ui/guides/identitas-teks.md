@@ -14,6 +14,7 @@
 - Humanize semua teks UI & landing (mengacu ke prinsip `https://github.com/blader/humanizer`):
   - Tulis langsung dan jelas. Hindari pola AI seperti "bukan cuma X, tapi Y", klaim bombastis, pembuka dramatis ("Yuk selami..."), penutup sok dalam ("Di situlah inti sebenarnya"), triad paksa, dan em dash.
   - Bahasa Indonesia harus terdengar natural seperti orang asli nulis, bukan hasil translate kaku. Pakai subtle marketing (jelas soal manfaat, tidak maksa, tidak cringe).
+  - Jaga nada tetap tenang dan lugas di seluruh aplikasi (bukan cuma landing): hindari bahasa terlalu gaul/slang (`nggak`, `aja`, `buat`, `beneran`, `yuk`, `kebuka`, `ngikutin`) maupun bahasa dramatis/tanda seru berlebihan.
   - Tidak perlu memaksa menerjemahkan semua istilah Inggris yang sudah akrab di produk atau komunitas (contoh di tarot: `spread`, `reading`, `reversed`, `upright`, `clarifier`, `deep analysis`, `voucher`, `coins`). Campur secara natural.
 - "Simpan", "Batal". "Hapus" = data hilang. "Batalkan" = transaksi di-void, jejak tetap ada.
 - Error: apa yang salah + cara memperbaiki.
