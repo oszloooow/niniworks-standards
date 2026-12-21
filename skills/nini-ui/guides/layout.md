@@ -30,3 +30,7 @@ Status bersudut 6px dan tidak pernah berbayangan. Komponen dan props sama; beda 
 - Layout data mengikuti lebar wadah (`@container`): kartu bila wadah < 672px, tabel bila lebih.
 - Tanpa `truncate` di sel tabel (pakai `break-words`). `overflow-hidden` bukan perbaikan.
 - Cek lebar: 320, 360, 390, 600, 768, 820, 1024, 1280, 1920, 2560px, plus 667x375 dan 844x390, untuk semua peran.
+
+## Cookie Consent & Zoom HP
+- Bila aplikasi memakai cookie consent, pakai **blocking centered modal** (`role="dialog" aria-modal="true"`, kunci scroll `body`, tidak bisa ditutup sebelum memilih **Terima Semua**, **Esensial Saja**, atau menyimpan lewat **Atur**). Konten SSR tetap dirender di balik modal agar tetap terbaca crawler.
+- Untuk mencegah zoom tidak sengaja di HP: export `viewport` dengan `maximumScale: 1, userScalable: false` dan pasang `touch-manipulation` pada `<body>`. (Catatan: Safari iOS modern tetap membolehkan pinch-zoom 2 jari demi aksesibilitas, tetapi auto-zoom input dan double-tap zoom terkunci.)

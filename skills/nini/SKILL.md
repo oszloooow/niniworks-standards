@@ -21,7 +21,8 @@ Panggil dengan nama lewat alat skill. Bila agent tidak punya alat itu, baca berk
 ## Tanya sekali di awal
 1. Gaya: `pro` (keuangan, proyek, gudang, klien perusahaan) atau `fun` (cafe, toko, salon, produk Nini). Putuskan dari jenis usaha, sebut alasannya, tanya bila tidak jelas. Pemilik boleh mengganti.
 2. Profil: `web` (banyak halaman) atau `kiosk` (PWA satu layar, mis. kasir).
-3. Catat di `nini.json` di root aplikasi: `{"standard":"2.0.0","profile":"web","gaya":"pro"}`. Pasang `data-gaya` di `<html>` lewat `readGaya`.
+3. SEO: `publik` (produk konsumen/landing/web tool yang ingin muncul di Google) atau `internal` (dashboard bisnis, POS, keuangan, admin). **Kalau `internal`, tidak perlu SEO** (pasang `noindex`/`Disallow: /`, tanpa sitemap).
+4. Catat di `nini.json` di root aplikasi: `{"standard":"2.0.0","profile":"web","gaya":"pro","seo":"internal"}`. Pasang `data-gaya` di `<html>` lewat `readGaya`.
 
 ## Urutan kerja (wajib)
 1. Desain disetujui pemilik, lalu rencana implementasi. Lihat `guides/cara-membuat-app.md`.
@@ -35,6 +36,8 @@ Panggil dengan nama lewat alat skill. Bila agent tidak punya alat itu, baca berk
 - Data contoh dan seed berlabel peran (`Owner`, `Admin Toko`, `Kasir`, `Gudang`, `Kurir`), tanpa nama orang, nyata atau fiktif, di data contoh, seed, fixture, dan contoh UI.
 - Bahasa operasional sehari-hari untuk staf: jangan tampilkan kode COA atau debit/kredit.
 - Opsi referensi (kategori, satuan, lokasi, peran) berupa master data dinamis dengan `is_active` dan tambah cepat di tempat, bukan hardcode.
+- Untuk fitur pembayaran yang masih menunggu KYC payment gateway, tampilkan status **`Segera Hadir` / `Coming Soon`** otomatis bila API key gateway belum diisi (jangan tampilkan tombol bayar simulasi di produksi).
+- Untuk aplikasi bersaldo/poin/koin, wajib sediakan form admin **Atur Saldo Akun** langsung (transaksi atomik, tolak nilai 0, tidak boleh negatif, tercatat di ledger + `audit_log`).
 - Rahasia, IP server, dan akses SSH tidak masuk repo.
 - Aplikasi yang sedang dipakai klien tidak diubah kecuali diminta.
 
