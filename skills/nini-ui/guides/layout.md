@@ -34,3 +34,9 @@ Status bersudut 6px dan tidak pernah berbayangan. Komponen dan props sama; beda 
 ## Cookie Consent & Zoom HP
 - Bila aplikasi memakai cookie consent, pakai **blocking centered modal** (`role="dialog" aria-modal="true"`, kunci scroll `body`, tidak bisa ditutup sebelum memilih **Terima Semua**, **Esensial Saja**, atau menyimpan lewat **Atur**). Konten SSR tetap dirender di balik modal agar tetap terbaca crawler.
 - Untuk mencegah zoom tidak sengaja di HP: export `viewport` dengan `maximumScale: 1, userScalable: false` dan pasang `touch-manipulation` pada `<body>`. (Catatan: Safari iOS modern tetap membolehkan pinch-zoom 2 jari demi aksesibilitas, tetapi auto-zoom input dan double-tap zoom terkunci.)
+
+## Anti-Overflow HP (iOS Safari & 320px–390px)
+- Semua `<input>` terutama **`type="date"`** wajib memakai `min-w-0 w-full max-w-full box-border` dan `appearance-none` untuk `type="date"` (karena iOS Safari punya lebar minimum bawaan yang bisa mendorong input keluar batas kartu).
+- Tombol di topbar HP (`EN/ID`, `Masuk`, badge saldo) wajib ringkas (`shrink-0 flex-nowrap`, padding/tinggi kecil di `<sm`) supaya tidak menabrak atau meluap ke kanan.
+- Teks tombol CTA di dalam kartu jangan terlalu panjang; bila memang perlu teks agak panjang, tambahkan `w-full max-w-full whitespace-normal text-center sm:w-auto`.
+- Kalkulator/form interaktif (seperti Destiny Matrix) wajib **mulai dalam keadaan kosong** kecuali user sudah menyimpan nilainya di profil — jangan hardcode tanggal/data contoh yang membuat form tampak sudah terisi.
