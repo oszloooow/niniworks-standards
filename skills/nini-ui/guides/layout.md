@@ -14,6 +14,7 @@ Status bersudut 6px dan tidak pernah berbayangan. Komponen dan props sama; beda 
 
 ## Susunan
 - Sidebar (desktop): logo di atas, menu per grup, badge angka, menu tak diizinkan disembunyikan (`visibleNav`), bisa diciutkan dan diingat. Kredit di bawah.
+- Sidebar desktop default **minimize** (rail ikon `76px`), tombol expand/collapse (`<` / `>`) **selalu tetap di atas** (header, bukan pindah ke bawah saat minimize), dan setiap ikon wajib menampilkan **tooltip instan saat hover/focus** (`fixed` di luar `overflow-y-auto` agar tidak terpotong).
 - Sidebar harus muat tanpa digulir di 1024x768 dengan 12 menu; tautan logo dan semua tombolnya tetap 44px. Jangan memangkas tinggi tombol, rapatkan jarak antarmenu.
 - Topbar: judul halaman di kiri; `NotificationMenu` dan `AccountMenu` (profil, ganti password, keluar) di kanan.
 - Footer harus selalu menempel di bawah layar (sticky-bottom via layout `flex min-h-dvh flex-col` dengan `main` ber-`flex flex-1 flex-col` dan footer `mt-auto`). Bila konten lebih pendek dari 1 tinggi layar, footer tidak boleh ikut naik menggantung di tengah.
