@@ -1,6 +1,6 @@
 # Niniworks Agent Standards (`AGENTS.md`)
 
-Salin berkas ini ke root proyek aplikasi Niniworks (atau baca dari repo `niniworks-standards`) supaya agent atau IDE apa pun (Claude Code, Codex, Gemini/Antigravity, Cursor, Windsurf, Copilot) mengikuti standar yang sama. Versi lengkap ada di skill `nini` (`skills/nini/SKILL.md`); IDE yang membaca skill cukup memanggil `nini`.
+Salin berkas ini ke root proyek aplikasi Niniworks lewat `bash niniworks-standards/scripts/nini-init-agents <folder-proyek>` (agar blok `<!-- BEGIN:nextjs-agent-rules -->` milik Next.js 16 tetap aman) supaya agent atau IDE apa pun (Claude Code, Codex, Gemini/Antigravity, Cursor, Windsurf, Copilot) mengikuti standar yang sama. Versi lengkap ada di skill `nini` (`skills/nini/SKILL.md`); IDE yang membaca skill cukup memanggil `nini`.
 
 ## 0. Identitas
 - Niniworks (`niniworks.com`): web app dan eksperimen digital dari Nini. Vibe: "Fun tools. Gets the job done." Santai, langsung beres, tanpa jargon korporat.

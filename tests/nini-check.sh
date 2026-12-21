@@ -366,6 +366,70 @@ rm -r "$OG/public"
 printf '{ "standard": "2.0.0", "profile": "kiosk", "gaya": "pro" }\n' > "$OG/nini.json"
 og "profil kiosk tidak diwajibkan" "" ok
 
+# ---- pengecualian metadata gambar server, uji, skrip, dan --security-only ----
+EX="$T/ex"; mkdir -p "$EX/src/app" "$EX/tests" "$EX/scripts"
+cp "$FX/clean/nini.json" "$EX/"
+cp "$FX/clean/src/app/layout.tsx" "$FX/clean/src/app/meta.ts" "$EX/src/app/"
+printf 'export default function Image() { return <div style={{ background: "#ff6a00" }}><button>x</button></div>; }\n' > "$EX/src/app/opengraph-image.tsx"
+printf 'export default function manifest() { return { background_color: "#fbf8f3", theme_color: "#1f1a14" }; }\n' > "$EX/src/app/manifest.ts"
+printf 'export const c = "#ff6a00"; export const b = <button>uji</button>;\n' > "$EX/tests/warna.test.ts"
+printf 'export const c = "#1f1a14";\n' > "$EX/scripts/seed.ts"
+run "$EX"; expect "metadata gambar, manifest, uji, dan skrip bebas aturan gaya" 0 "LOLOS" "Dilewati" "opengraph-image.tsx" "manifest.ts" "warna.test.ts" "seed.ts"
+# rahasia dan query-token tetap tertangkap di berkas yang dikecualikan dari gaya
+TOK_EX="ghp_abcdefghijklmnopqrstuvwxyz0123456789"
+printf 'export const u = "/x?token=RAHASIA999";\nexport default function Image() { return null; }\n' > "$EX/src/app/opengraph-image.tsx"
+run "$EX"; expect "query-token di opengraph-image.tsx tetap gagal" 1 "[query-token]"
+has "RAHASIA999" && bad "nilai token query disamarkan di opengraph-image.tsx" || ok "nilai token query disamarkan di opengraph-image.tsx"
+printf 'export const t = "%s";\n' "$TOK_EX" > "$EX/scripts/seed.ts"
+run "$EX"; expect "secret-token di scripts/seed.ts tetap gagal" 1 "[secret-token]"
+has "$TOK_EX" && bad "nilai secret-token disamarkan di scripts/seed.ts" || ok "nilai secret-token disamarkan di scripts/seed.ts"
+rm -rf "$EX"
+
+# --security-only untuk aplikasi lama pra-v2
+LEG="$T/legacy"; mkdir -p "$LEG/src/app"
+printf 'export const b = <button style={{ color: "#123456" }}>x</button>;\n' > "$LEG/src/app/page.tsx"
+run --security-only "$LEG"; expect "--security-only lolos tanpa nini.json/data-gaya dan abaikan gaya" 0 "LOLOS"
+printf 'export const q = "/x?token=ABC123";\n' > "$LEG/src/app/q.ts"
+run --security-only "$LEG"; expect "--security-only tetap tangkap query-token" 1 "[query-token]"
+has "ABC123" && bad "--security-only menyamarkan nilai query-token" || ok "--security-only menyamarkan nilai query-token"
+rm "$LEG/src/app/q.ts"
+printf 'AKIA%s\n' "ABCDEFGHIJKLMNOP" > "$LEG/catatan.txt"
+run --security-only "$LEG"; expect "--security-only tetap tangkap secret-token" 1 "[secret-token]"
+rm -rf "$LEG"
+
+# ---- kontrak server, data runtime di git, /api/health, db:migrate, dan versi kit ----
+SV="$T/svrules"; mkdir -p "$SV/src/app"
+cp "$FX/clean/nini.json" "$SV/"
+cp "$FX/clean/src/app/layout.tsx" "$FX/clean/src/app/meta.ts" "$SV/src/app/"
+printf '"use client";\nimport { createFlows } from "@/ui/niniworks/auth/server/flows";\nexport const C = () => createFlows;\n' > "$SV/src/app/c.tsx"
+run "$SV"; expect "server-import-in-client gagal" 1 "[server-import-in-client]"
+run --security-only "$SV"; expect "server-import-in-client tetap gagal pada --security-only" 1 "[server-import-in-client]"
+rm "$SV/src/app/c.tsx"
+printf '"use server";\nexport async function createAccount() {}\n' > "$SV/src/app/a.ts"
+run "$SV"; expect "unguarded-admin-export gagal" 1 "[unguarded-admin-export]"
+run --security-only "$SV"; expect "unguarded-admin-export tetap gagal pada --security-only" 1 "[unguarded-admin-export]"
+rm "$SV/src/app/a.ts"
+printf 'export default {};\n' > "$SV/drizzle.config.ts"
+printf '{ "scripts": { "build": "next build" } }\n' > "$SV/package.json"
+run "$SV"; expect "missing-health dan missing-db-migrate gagal bila drizzle.config ada" 1 "[missing-health]" "[missing-db-migrate]"
+mkdir -p "$SV/src/app/api/health"; printf 'export function GET() { return Response.json({ ok: true }); }\n' > "$SV/src/app/api/health/route.ts"
+printf '{ "scripts": { "build": "next build", "db:migrate": "drizzle-kit migrate" } }\n' > "$SV/package.json"
+run "$SV"; expect "health + db:migrate lengkap lolos" 0 "LOLOS"
+mkdir -p "$SV/src/ui/niniworks"; printf ':root {}\n' > "$SV/src/ui/niniworks/tokens.css"
+run "$SV"; expect "kit tanpa kit-version.ts memberi peringatan kit-lama" 0 "PERINGATAN" "[kit-lama]" "LOLOS"
+printf 'export const NINI_KIT_VERSION = "2.0.0";\n' > "$SV/src/ui/niniworks/kit-version.ts"
+run "$SV"; expect "kit versi lama memberi peringatan kit-lama" 0 "PERINGATAN" "[kit-lama]" "2.0.0" "LOLOS"
+printf 'export const NINI_KIT_VERSION = "2.1.0";\n' > "$SV/src/ui/niniworks/kit-version.ts"
+run "$SV"; [ $RC -eq 0 ] && ! has "[kit-lama]" && ok "kit versi terbaru tanpa peringatan kit-lama" || bad "kit versi terbaru tanpa peringatan kit-lama"
+if command -v git >/dev/null 2>&1; then
+  mkdir -p "$SV/storage"
+  printf 'upload-rahasia\n' > "$SV/storage/foto.jpg"
+  ( cd "$SV" && git init -q && git add -f storage/foto.jpg nini.json src drizzle.config.ts package.json && git -c user.email=t@t -c user.name=t commit -qm x )
+  run "$SV"; expect "tracked-runtime-data gagal bila storage/ dilacak git" 1 "[tracked-runtime-data]"
+  run --security-only "$SV"; expect "tracked-runtime-data tetap gagal pada --security-only" 1 "[tracked-runtime-data]"
+fi
+rm -rf "$SV"
+
 
 echo
 if [ "$FAILS" -eq 0 ]; then echo "SEMUA LOLOS"; else echo "$FAILS GAGAL"; exit 1; fi

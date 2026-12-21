@@ -1,0 +1,324 @@
+#!/usr/bin/env bash
+# nini-create: siapkan kerangka aplikasi Niniworks secara deterministik dan aman.
+# Untuk proyek yang sudah ada, WAJIB memakai --adopt: berkas data/env/kode kustom
+# tidak pernah ditimpa, dan pohon git kotor ditolak (kecuali --allow-dirty).
+#
+# Pemakaian:
+#   nini-create <folder-aplikasi> --gaya <pro|fun> --profile <web|kiosk> \
+#     [--app-name "Nama Aplikasi"] [--adopt] [--allow-dirty] [--skip-install] [--registry-url <url>]
+set -euo pipefail
+
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+STANDARD_VERSION="$(grep -m1 '^NINI_STANDARD_VERSION=' "$REPO_DIR/scripts/nini-check" | cut -d'"' -f2)"
+REGISTRY_URL="https://template.niniworks.com/r"
+TARGET=""
+GAYA=""
+PROFILE=""
+APP_NAME="Aplikasi"
+ADOPT=0
+ALLOW_DIRTY=0
+SKIP_INSTALL=0
+
+usage() {
+  cat <<'HELP'
+nini-create: siapkan kerangka aplikasi Niniworks secara deterministik dan aman.
+
+Pakai:
+  nini-create <folder-aplikasi> --gaya <pro|fun> --profile <web|kiosk> [opsi]
+
+Opsi:
+  --gaya <pro|fun>      gaya tampilan (wajib)
+  --profile <web|kiosk> profil aplikasi (wajib)
+  --app-name <nama>     nama tampilan aplikasi (bawaan: Aplikasi)
+  --adopt               terapkan ke proyek yang sudah ada tanpa menimpa data/env/kode
+  --allow-dirty         izinkan --adopt saat pohon git memiliki perubahan belum di-commit
+  --skip-install        lewati create-next-app dan shadcn add (hanya susun berkas)
+  --registry-url <url>  alamat registry shadcn (bawaan: https://template.niniworks.com/r)
+  -h, --help            tampilkan bantuan ini
+HELP
+}
+
+die() { echo "GAGAL: $*" >&2; exit 1; }
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --gaya) [ $# -ge 2 ] || die "--gaya butuh nilai pro atau fun"; GAYA="$2"; shift ;;
+    --profile) [ $# -ge 2 ] || die "--profile butuh nilai web atau kiosk"; PROFILE="$2"; shift ;;
+    --app-name) [ $# -ge 2 ] || die "--app-name butuh nama"; APP_NAME="$2"; shift ;;
+    --adopt) ADOPT=1 ;;
+    --allow-dirty) ALLOW_DIRTY=1 ;;
+    --skip-install) SKIP_INSTALL=1 ;;
+    --registry-url) [ $# -ge 2 ] || die "--registry-url butuh url"; REGISTRY_URL="$2"; shift ;;
+    -h|--help) usage; exit 0 ;;
+    -*) die "opsi tidak dikenal: $1 (lihat --help)" ;;
+    *) [ -z "$TARGET" ] || die "terlalu banyak argumen: $1"; TARGET="$1" ;;
+  esac
+  shift
+done
+
+[ -n "$TARGET" ] || { usage >&2; exit 2; }
+case "$GAYA" in pro|fun) ;; *) die "--gaya wajib pro atau fun" ;; esac
+case "$PROFILE" in web|kiosk) ;; *) die "--profile wajib web atau kiosk" ;; esac
+command -v node >/dev/null 2>&1 || die "node dibutuhkan untuk menjalankan nini-create."
+
+# Deteksi proyek/data lama agar tidak pernah tertimpa tanpa --adopt.
+HAS_EXISTING=0
+EXISTING_ITEMS=()
+if [ -d "$TARGET" ]; then
+  for marker in package.json .env .env.local .git data uploads storage; do
+    if [ -e "$TARGET/$marker" ]; then
+      HAS_EXISTING=1
+      EXISTING_ITEMS+=("$marker")
+    fi
+  done
+fi
+
+if [ "$HAS_EXISTING" -eq 1 ] && [ "$ADOPT" -eq 0 ]; then
+  die "folder '$TARGET' sudah berisi proyek/data (${EXISTING_ITEMS[*]}). Jalankan ulang dengan --adopt agar data dan berkas yang sudah ada tidak tertimpa."
+fi
+
+if [ "$ADOPT" -eq 1 ] && [ -d "$TARGET" ] && command -v git >/dev/null 2>&1 && git -C "$TARGET" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  if [ -n "$(git -C "$TARGET" status --porcelain 2>/dev/null || true)" ] && [ "$ALLOW_DIRTY" -eq 0 ]; then
+    die "pohon kerja git di '$TARGET' kotor. Commit atau stash dulu sebelum --adopt (atau tambah --allow-dirty)."
+  fi
+fi
+
+# 1. Buat proyek Next baru hanya bila belum ada dan bukan mode skip-install.
+if [ "$SKIP_INSTALL" -eq 0 ] && [ ! -f "$TARGET/package.json" ]; then
+  mkdir -p "$(dirname "$TARGET")"
+  npx --yes create-next-app@latest "$TARGET" --ts --tailwind --eslint --app --src-dir --import-alias "@/*" --use-npm --yes
+fi
+
+mkdir -p "$TARGET"
+TARGET_ABS="$(cd "$TARGET" && pwd -P)"
+
+write_if_missing() {
+  local rel="$1"
+  local dest="$TARGET_ABS/$rel"
+  if [ -e "$dest" ]; then
+    echo "DIPERTAHANKAN (sudah ada): $rel"
+    cat >/dev/null
+    return 0
+  fi
+  mkdir -p "$(dirname "$dest")"
+  cat >"$dest"
+  echo "DIBUAT: $rel"
+}
+
+copy_if_missing() {
+  local src="$1"
+  local rel="$2"
+  local dest="$TARGET_ABS/$rel"
+  [ -f "$src" ] || return 0
+  if [ -e "$dest" ]; then
+    echo "DIPERTAHANKAN (sudah ada): $rel"
+    return 0
+  fi
+  mkdir -p "$(dirname "$dest")"
+  cp "$src" "$dest"
+  echo "DISALIN: $rel"
+}
+
+# 2. components.json (dibutuhkan shadcn add)
+write_if_missing "components.json" <<'EOF'
+{
+  "$schema": "https://ui.shadcn.com/schema.json",
+  "style": "new-york",
+  "rsc": true,
+  "tsx": true,
+  "tailwind": {
+    "config": "",
+    "css": "src/app/globals.css",
+    "baseColor": "neutral",
+    "cssVariables": true
+  },
+  "aliases": {
+    "components": "@/components",
+    "utils": "@/lib/utils",
+    "ui": "@/components/ui",
+    "lib": "@/lib",
+    "hooks": "@/hooks"
+  }
+}
+EOF
+
+# 3. Pasang registry shadcn (tanpa --overwrite di mode --adopt).
+if [ "$SKIP_INSTALL" -eq 0 ]; then
+  ADD_URL="${REGISTRY_URL%/}/niniworks-all.json"
+  if [ "$ADOPT" -eq 1 ]; then
+    (cd "$TARGET_ABS" && npx --yes shadcn@latest add "$ADD_URL" --yes)
+  else
+    (cd "$TARGET_ABS" && npx --yes shadcn@latest add "$ADD_URL" --yes --overwrite)
+  fi
+fi
+
+# 4. nini.json
+write_if_missing "nini.json" <<EOF
+{"standard":"$STANDARD_VERSION","profile":"$PROFILE","gaya":"$GAYA"}
+EOF
+
+# 5. .env.example (tidak pernah menyentuh .env)
+write_if_missing ".env.example" <<'EOF'
+APP_URL=http://localhost:3000
+BETTER_AUTH_SECRET=ganti-dengan-string-acak-minimal-32-karakter
+DATABASE_URL=postgresql://user:sandi@127.0.0.1:5432/app_dev
+PORT=3000
+SMTP_HOST=
+SMTP_PORT=465
+SMTP_USER=
+SMTP_PASS=
+SMTP_FROM_NAME=Aplikasi
+EOF
+
+# 6. .gitignore (tambahkan baris wajib saja tanpa menghapus isi lama)
+node - "$TARGET_ABS/.gitignore" <<'EOF'
+const fs = require("node:fs");
+const p = process.argv[2];
+const required = [".env", ".env.*", "!.env.example", "/storage"];
+let content = fs.existsSync(p) ? fs.readFileSync(p, "utf8") : "";
+const lines = new Set(content.split(/\r?\n/).map((l) => l.trim()));
+const missing = required.filter((r) => !lines.has(r));
+if (missing.length > 0) {
+  if (content.length > 0 && !content.endsWith("\n")) content += "\n";
+  content += missing.join("\n") + "\n";
+  fs.writeFileSync(p, content, "utf8");
+  console.log(`DIPERBARUI: .gitignore (+ ${missing.join(", ")})`);
+} else {
+  console.log("DIPERTAHANKAN (sudah ada): .gitignore");
+}
+EOF
+
+# 7. Gabungkan skrip db:generate / db:migrate ke package.json (hanya bila belum ada)
+if [ -f "$TARGET_ABS/package.json" ]; then
+  node - "$TARGET_ABS/package.json" <<'EOF'
+const fs = require("node:fs");
+const p = process.argv[2];
+const pkg = JSON.parse(fs.readFileSync(p, "utf8"));
+pkg.scripts = pkg.scripts || {};
+let changed = false;
+if (!pkg.scripts["db:generate"]) { pkg.scripts["db:generate"] = "drizzle-kit generate"; changed = true; }
+if (!pkg.scripts["db:migrate"]) { pkg.scripts["db:migrate"] = "drizzle-kit migrate"; changed = true; }
+if (changed) {
+  fs.writeFileSync(p, JSON.stringify(pkg, null, 2) + "\n", "utf8");
+  console.log("DIPERBARUI: package.json (db:generate, db:migrate)");
+} else {
+  console.log("DIPERTAHANKAN (sudah ada): package.json scripts");
+}
+EOF
+fi
+
+# 8. Gabungkan exclude *.template.ts / *.template.tsx ke tsconfig.json
+if [ -f "$TARGET_ABS/tsconfig.json" ]; then
+  node - "$TARGET_ABS/tsconfig.json" <<'EOF'
+const fs = require("node:fs");
+const p = process.argv[2];
+const raw = fs.readFileSync(p, "utf8");
+const ts = JSON.parse(raw);
+const excl = Array.isArray(ts.exclude) ? ts.exclude : [];
+let changed = false;
+for (const pat of ["**/*.template.ts", "**/*.template.tsx"]) {
+  if (!excl.includes(pat)) { excl.push(pat); changed = true; }
+}
+if (changed) {
+  ts.exclude = excl;
+  fs.writeFileSync(p, JSON.stringify(ts, null, 2) + "\n", "utf8");
+  console.log("DIPERBARUI: tsconfig.json (exclude template)");
+} else {
+  console.log("DIPERTAHANKAN (sudah ada): tsconfig.json exclude");
+}
+EOF
+fi
+
+# 9. Salin templat server auth dan halaman auth bila belum ada
+KIT="$TARGET_ABS/src/ui/niniworks"
+copy_if_missing "$KIT/auth/server/db.template.ts" "src/lib/db.ts"
+copy_if_missing "$KIT/auth/server/auth-core.template.ts" "src/lib/auth-core.ts"
+copy_if_missing "$KIT/auth/server/nini-auth.template.ts" "src/lib/nini-auth.ts"
+copy_if_missing "$KIT/auth/server/session.template.ts" "src/lib/session.ts"
+copy_if_missing "$KIT/auth/server/actions.template.ts" "src/app/auth-actions.ts"
+copy_if_missing "$KIT/auth/server/drizzle.config.template.ts" "drizzle.config.ts"
+copy_if_missing "$KIT/auth/server/seed-admin.template.ts" "scripts/seed-admin.ts"
+copy_if_missing "$KIT/auth/templates/auth-client.template.ts" "src/lib/auth-client.ts"
+copy_if_missing "$KIT/auth/templates/login-page.template.tsx" "src/app/login/page.tsx"
+copy_if_missing "$KIT/auth/templates/lupa-password-page.template.tsx" "src/app/lupa-password/page.tsx"
+copy_if_missing "$KIT/auth/templates/buat-password-page.template.tsx" "src/app/buat-password/page.tsx"
+copy_if_missing "$KIT/auth/templates/register-page.template.tsx" "src/app/register/page.tsx"
+
+# 10. Route wajib /api/health dan /api/auth/[...all]
+write_if_missing "src/app/api/health/route.ts" <<'EOF'
+import { sql } from "drizzle-orm";
+import { db } from "@/lib/db";
+
+export const dynamic = "force-dynamic";
+
+export async function GET() {
+  try {
+    await db.execute(sql`select 1`);
+    return Response.json({ ok: true });
+  } catch {
+    return Response.json({ ok: false }, { status: 503 });
+  }
+}
+EOF
+
+write_if_missing "src/app/api/auth/[...all]/route.ts" <<'EOF'
+import { toNextJsHandler } from "better-auth/next-js";
+import { auth } from "@/lib/nini-auth";
+
+export const { GET, POST } = toNextJsHandler(auth);
+EOF
+
+# 11. globals.css dan layout.tsx
+GLOBALS="$TARGET_ABS/src/app/globals.css"
+if [ ! -f "$GLOBALS" ] || { [ "$ADOPT" -eq 0 ] && grep -qE '(--background:[[:space:]]*#ffffff|geistSans)' "$GLOBALS" 2>/dev/null; }; then
+  mkdir -p "$(dirname "$GLOBALS")"
+  cat >"$GLOBALS" <<'EOF'
+@import "tailwindcss";
+@import "../ui/niniworks/tokens.css";
+@import "../ui/niniworks/report/print.css";
+EOF
+  echo "DITULIS: src/app/globals.css"
+else
+  echo "DIPERTAHANKAN (sudah ada): src/app/globals.css (pastikan tokens.css dan report/print.css sudah diimpor)"
+fi
+
+LAYOUT="$TARGET_ABS/src/app/layout.tsx"
+if [ ! -f "$LAYOUT" ] || { [ "$ADOPT" -eq 0 ] && grep -q 'geistSans' "$LAYOUT" 2>/dev/null; }; then
+  mkdir -p "$(dirname "$LAYOUT")"
+  SAFE_NAME="$(printf '%s' "$APP_NAME" | sed 's/\\/\\\\/g; s/"/\\"/g')"
+  cat >"$LAYOUT" <<EOF
+import { jakarta } from "@/ui/niniworks/fonts";
+import { readGaya } from "@/ui/niniworks/gaya";
+import { ninimetadata } from "@/ui/niniworks/identity";
+import { ToastProvider } from "@/ui/niniworks/toast";
+import nini from "../../nini.json";
+import "./globals.css";
+
+export const metadata = ninimetadata({
+  appName: "$SAFE_NAME",
+  baseUrl: process.env.APP_URL ?? "http://localhost:3000",
+});
+
+export default function RootLayout({
+  children,
+}: Readonly<{ children: React.ReactNode }>) {
+  return (
+    <html lang="id" data-gaya={readGaya(nini)} className={\`\${jakarta.variable} h-full antialiased\`}>
+      <body className="min-h-full font-sans">
+        <ToastProvider>{children}</ToastProvider>
+      </body>
+    </html>
+  );
+}
+EOF
+  echo "DITULIS: src/app/layout.tsx"
+else
+  echo "DIPERTAHANKAN (sudah ada): src/app/layout.tsx (pastikan data-gaya, jakarta.variable, ToastProvider terpasang)"
+fi
+
+# 12. AGENTS.md (aman untuk blok Next.js 16)
+bash "$REPO_DIR/scripts/nini-init-agents" "$TARGET_ABS"
+
+echo ""
+echo "Selesai menyiapkan '$TARGET_ABS' (gaya=$GAYA, profile=$PROFILE, standard=$STANDARD_VERSION)."
+echo "Langkah berikutnya: jalankan scripts/nini-check '$TARGET_ABS' untuk memverifikasi."

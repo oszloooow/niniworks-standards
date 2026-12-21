@@ -18,7 +18,7 @@ assert_not() { local d="$1"; shift; if "$@" >/dev/null 2>&1; then bad "$d"; else
 SECRET="s3%3Acr3t%40PLANTED-Zq9"
 PGPASS_LINE='*:*:*:dbuser:s3\:cr3t@PLANTED-Zq9'
 REL0="20240101000000-old"
-SCRIPTS="$D/deploy.sh $D/rollback.sh $D/lib.sh $S/common.sh $S/backup.sh $S/restore.sh $S/server-audit.sh"
+SCRIPTS="$D/deploy.sh $D/rollback.sh $D/adopt-existing.sh $D/lib.sh $S/common.sh $S/backup.sh $S/restore.sh $S/server-audit.sh"
 
 # ---------- shim generik ----------
 mkshims() {
@@ -46,13 +46,14 @@ case "$n" in
       "rev-parse --abbrev-ref HEAD") echo "${FAKE_BRANCH:-feature/x}" ;;
       "rev-parse --short HEAD") echo abc1234 ;;
       "status --porcelain") [ -n "${FAKE_DIRTY:-}" ] && echo " M file.ts"; exit 0 ;;
+      "ls-tree -r --name-only HEAD -- storage") [ -n "${FAKE_TRACKED_STORAGE:-}" ] && echo "storage/foto.jpg"; exit 0 ;;
       archive*) tar -c -C "$FAKE_SRC" . ;;
       *) exit 0 ;;
     esac ;;
   npm)
     case "$*" in
       "ci"*) mkdir -p node_modules ;;
-      "run build"*) while [ -e "${FAKE_HOLD:-/nonexistent}" ]; do /bin/sleep 0.1; done; mkdir -p .next ;;
+      "run build"*) echo "node_opts=${NODE_OPTIONS:-}" >>"${FAKE_LOG:-/dev/null}"; while [ -e "${FAKE_HOLD:-/nonexistent}" ]; do /bin/sleep 0.1; done; mkdir -p .next ;;
       "run db:migrate"*) exit "${FAKE_MIGRATE_RC:-0}" ;;
     esac ;;
   curl)
@@ -111,12 +112,14 @@ setup() {
   chmod 600 "$T/app/shared/.env"
   ln -s "releases/$REL0" "$T/app/current"
   : >"$T/calls.log"
-  unset FAKE_PM2_SIGNAL FAKE_BRANCH FAKE_DIRTY FAKE_CURL FAKE_PGDUMP_FAIL FAKE_MIGRATE_RC FAKE_PM2_FAIL FAKE_PGRESTORE_FAIL FAKE_HOLD FAKE_CURL_WAIT NINI_BACKUP_HOOK HEALTH_URL
+  unset FAKE_PM2_SIGNAL FAKE_BRANCH FAKE_DIRTY FAKE_TRACKED_STORAGE FAKE_CURL FAKE_PGDUMP_FAIL FAKE_MIGRATE_RC FAKE_PM2_FAIL FAKE_PGRESTORE_FAIL FAKE_HOLD FAKE_CURL_WAIT NINI_BACKUP_HOOK HEALTH_URL
   IN=""
 }
 run() {
+  local -a pre=()
+  command -v perl >/dev/null 2>&1 && pre=(perl -e '$SIG{HUP}="DEFAULT"; exec @ARGV' --)
   (cd "$T" && printf '%s' "$IN" | env PATH="$T/bin:$PATH" HOME="$T/home" FAKE_LOG="$T/calls.log" FAKE_SRC="$T/src" FAKE_PGPASS_LINE="$PGPASS_LINE" \
-    HEALTH_RETRIES=2 HEALTH_DELAY=0 "$@") >"$T/out" 2>&1
+    HEALTH_RETRIES=2 HEALTH_DELAY=0 "${pre[@]}" "$@") >"$T/out" 2>&1
   RC=$?
 }
 cur() { readlink "$T/app/current"; }
@@ -144,7 +147,7 @@ for f in $SCRIPTS; do
   assert_not "$(basename "$f"): tanpa PGPASSWORD" grep -nE '^[^#]*PGPASSWORD=' "$f"
 done
 [ -f "$D/deploy.sh" ] && [ -f "$S/common.sh" ] || { echo; echo "$FAILS GAGAL (skrip belum ada)"; exit 1; }
-for f in deploy.sh rollback.sh; do assert "$f: set +x (tracing mati)" grep -q '^set +x' "$D/$f"; done
+for f in deploy.sh rollback.sh adopt-existing.sh; do assert "$f: set +x (tracing mati)" grep -q '^set +x' "$D/$f"; done
 for f in backup.sh restore.sh; do assert "$f: set +x (tracing mati)" grep -q '^set +x' "$S/$f"; done
 
 # ---------- 2. deploy: dry-run ----------
@@ -920,5 +923,52 @@ assert "pipa putus saat rollback: catatan di shared/deploy-recover.log" grep -q 
 setup; mkdir -p "$T/certs"; : >"$T/certs/a-origin-pull-ca.pem"; : >"$T/certs/site one.pem"; : >"$T/certs/site2.pem"; AUD AUDIT_CERT= AUDIT_CERT_GLOBS="$T/certs/*.pem $T/nothing/*.pem"
 assert "server-audit: semua sertifikat situs diperiksa, nama berspasi utuh" bash -c "grep -q 'openssl .*site one.pem' '$T/calls.log' && grep -q 'openssl .*site2.pem' '$T/calls.log' && ! grep -q 'openssl .*origin-pull' '$T/calls.log' && ! grep -q 'nothing' '$T/calls.log'"
 assert "server-audit: tiap sertifikat disebut jalurnya" bash -c "grep -q 'site one.pem' '$T/out' && grep -q 'site2.pem' '$T/out'"
+
+# ---------- 17. shared/storage, batas RAM build, backup/restore storage, adopt-existing.sh ----------
+setup; mkdir -p "$T/app/shared/storage"; echo "upload-lama" >"$T/app/shared/storage/bukti.txt"; IN="$YD"; dep --yes
+assert "deploy: shared/storage dibuat (700) dan ditautkan ke rilis baru" bash -c "[ $RC -eq 0 ] && [ -L '$T/app/current/storage' ] && [ \"\$(readlink '$T/app/current/storage')\" = '$T/app/shared/storage' ] && [ \"\$(cat '$T/app/current/storage/bukti.txt')\" = 'upload-lama' ]"
+assert "deploy: batas RAM build NODE_OPTIONS dipasang (1024MB)" grep -q 'node_opts=.*--max-old-space-size=1024' "$T/calls.log"
+/bin/sleep 1
+for i in 1 2 3 4; do mkdir -p "$T/app/releases/2023010${i}000000-r$i"; done
+IN="$YD"; dep --yes
+assert "deploy kedua + pemangkasan rilis: unggahan di shared/storage tetap utuh" bash -c "[ $RC -eq 0 ] && [ \"\$(cat '$T/app/current/storage/bukti.txt')\" = 'upload-lama' ]"
+setup; export FAKE_TRACKED_STORAGE=1; IN="$YD"; dep --yes; unset FAKE_TRACKED_STORAGE
+assert "deploy menolak berkas di dalam storage/ yang dilacak git" bash -c "[ $RC -ne 0 ] && grep -qi 'storage' '$T/out' && [ \"\$(readlink '$T/app/current')\" = 'releases/$REL0' ]"
+
+# backup & restore dengan shared/storage
+setup; mkdir -p "$T/app/shared/storage" "$T/bk"; echo "foto-1" >"$T/app/shared/storage/a.txt"
+BK --yes
+assert "backup: membuat arsip .storage.tar.gz izin 600 bila shared/storage tidak kosong" bash -c "[ $RC -eq 0 ] && f=\$(ls '$T/bk'/db-*.storage.tar.gz | head -1) && [ -f \"\$f\" ] && [ \"\$(ls -l \"\$f\" | cut -c1-10)\" = '-rw-------' ]"
+SDUMP="$(ls "$T/bk"/db-*.dump | head -1)"
+SARCH="$(ls "$T/bk"/db-*.storage.tar.gz | head -1)"
+echo "foto-baru" >"$T/app/shared/storage/a.txt"
+IN="restore
+"; run bash "$S/restore.sh" --env-file "$T/app/shared/.env" --file "$SDUMP" --dir "$T/bk" --yes
+assert "restore DB saja: tidak menimpa shared/storage" bash -c "[ $RC -eq 0 ] && [ \"\$(cat '$T/app/shared/storage/a.txt')\" = 'foto-baru' ]"
+IN="restore
+"; run bash "$S/restore.sh" --env-file "$T/app/shared/.env" --file "$SDUMP" --storage-file "$SARCH" --dir "$T/bk" --yes
+assert "restore --storage-file: snapshot storage dulu lalu pulihkan storage" bash -c "[ $RC -eq 0 ] && [ \"\$(cat '$T/app/shared/storage/a.txt')\" = 'foto-1' ] && ls '$T/bk'/pre-restore-*.storage.tar.gz"
+# arsip berbahaya dengan path traversal ditolak sebelum menyentuh apa pun
+mkdir -p "$T/evil"; echo bad >"$T/evil/x"; (cd "$T/evil" && tar -czf "$T/evil.tar.gz" --transform='s|^|../|' x 2>/dev/null || python3 -c "import tarfile; t=tarfile.open('$T/evil.tar.gz','w:gz'); t.add('x','../evil-x'); t.close()")
+IN="restore
+"; run bash "$S/restore.sh" --env-file "$T/app/shared/.env" --file "$SDUMP" --storage-file "$T/evil.tar.gz" --dir "$T/bk" --yes
+assert "restore: menolak arsip storage berisi jalur ../" bash -c "[ $RC -ne 0 ] && grep -qi 'tidak aman' '$T/out'"
+
+# adopt-existing.sh
+setup; LEG="$T/legacy-app"; NEWAPP="$T/adopted-app"
+mkdir -p "$LEG/data" "$LEG/uploads" "$LEG/.next"
+printf 'PORT=3200\nDATABASE_URL=sqlite://data/pager.db\nBETTER_AUTH_SECRET=PLANTED-ADOPT-SECRET\n' >"$LEG/.env"
+echo "sqlite-bytes" >"$LEG/data/pager.db"
+echo "jpg-bytes" >"$LEG/uploads/bukti.jpg"
+echo "app-code" >"$LEG/index.js"
+run bash "$D/adopt-existing.sh" "$LEG" --to "$NEWAPP"
+assert "adopt-existing dry-run: keluar 0, tidak membuat tujuan, tanpa membocorkan rahasia" bash -c "[ $RC -eq 0 ] && grep -q DRY-RUN '$T/out' && [ ! -e '$NEWAPP/current' ] && ! grep -q 'PLANTED-ADOPT-SECRET' '$T/out'"
+IN="adopt
+"; run bash "$D/adopt-existing.sh" "$LEG" --to "$NEWAPP" --yes
+assert "adopt-existing --yes: memindahkan tata letak, .env 600, data & uploads tetap utuh lewat symlink" bash -c "[ $RC -eq 0 ] && [ -L '$NEWAPP/current' ] && [ \"\$(ls -l '$NEWAPP/shared/.env' | cut -c1-10)\" = '-rw-------' ] && [ \"\$(cat '$NEWAPP/current/data/pager.db')\" = 'sqlite-bytes' ] && [ \"\$(cat '$NEWAPP/current/uploads/bukti.jpg')\" = 'jpg-bytes' ] && [ -L '$NEWAPP/current/data' ] && [ -L '$NEWAPP/current/uploads' ]"
+assert "adopt-existing: folder lama tetap utuh" bash -c "[ \"\$(cat '$LEG/data/pager.db')\" = 'sqlite-bytes' ] && [ \"\$(cat '$LEG/uploads/bukti.jpg')\" = 'jpg-bytes' ]"
+IN="adopt
+"; run bash "$D/adopt-existing.sh" "$LEG" --to "$NEWAPP" --yes
+assert "adopt-existing: menolak menimpa app-dir yang sudah aktif" test "$RC" -ne 0
 
 echo; [ "$FAILS" -eq 0 ] && echo "SKRIP: SEMUA LULUS" || { echo "SKRIP: $FAILS GAGAL"; exit 1; }

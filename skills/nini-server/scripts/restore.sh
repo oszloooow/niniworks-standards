@@ -16,11 +16,12 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=common.sh
 . "$HERE/common.sh"
 
-ENVF="" FILE="" DIR="" APP="" YES=0 DRY=0
+ENVF="" FILE="" SFILE="" DIR="" APP="" YES=0 DRY=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --env-file) [ $# -ge 2 ] || die "--env-file butuh jalur"; ENVF="$2"; shift ;;
     --file) [ $# -ge 2 ] || die "--file butuh jalur"; FILE="$2"; shift ;;
+    --storage-file) [ $# -ge 2 ] || die "--storage-file butuh jalur"; SFILE="$2"; shift ;;
     --dir) [ $# -ge 2 ] || die "--dir butuh folder"; DIR="$2"; shift ;;
     --app) [ $# -ge 2 ] || die "--app butuh folder"; APP="$2"; shift ;;
     --yes) YES=1 ;;
@@ -30,12 +31,19 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-[ -n "$ENVF" ] && [ -n "$FILE" ] && [ -n "$DIR" ] || die "pakai: restore.sh --env-file <.env> --file <dump> --dir <folder> [--yes]"
+[ -n "$ENVF" ] && [ -n "$FILE" ] && [ -n "$DIR" ] || die "pakai: restore.sh --env-file <.env> --file <dump> --dir <folder> [--storage-file <tar.gz>] [--yes]"
 BACKUP="${NINI_BACKUP_SCRIPT:-$HERE/backup.sh}"
 [ "$DRY" -eq 0 ] || [ "$YES" -eq 0 ] || die "--dry-run dan --yes saling bertentangan."
 require_private_file "$ENVF"
 [ -f "$FILE" ] || die "berkas cadangan tidak ada: $FILE"
 pg_restore --list "$FILE" >/dev/null 2>&1 || die "berkas cadangan rusak atau bukan format custom: $FILE"
+if [ -n "$SFILE" ]; then
+  [ -f "$SFILE" ] || die "berkas cadangan storage tidak ada: $SFILE"
+  tar -tzf "$SFILE" >/dev/null 2>&1 || die "arsip storage rusak: $SFILE"
+  if tar -tzf "$SFILE" | grep -qE '(^/|^\.\./|/\.\./|^\.\.$)'; then
+    die "arsip storage memuat jalur tidak aman: $SFILE"
+  fi
+fi
 # Kunci restore harus sama dengan kunci deploy: <app>/shared/.nini.lock.
 SHARED=""
 if [ -n "$APP" ]; then
@@ -53,6 +61,13 @@ db_export_env "$ENVF"
 say "Rencana restore"
 say "  sumber    : $FILE (terverifikasi)"
 say "  target    : $PG_DESC (data sekarang akan TERTIMPA)"
+if [ -n "$SFILE" ]; then
+  say "  storage   : pulihkan dari $SFILE ke ${SHARED:-<shared>}/storage (snapshot dulu bila ada isi)"
+elif [ -f "${FILE%.dump}.storage.tar.gz" ]; then
+  say "  storage   : tidak diubah (tersedia ${FILE%.dump}.storage.tar.gz; tambahkan --storage-file bila ingin memulihkan storage)"
+else
+  say "  storage   : tidak diubah"
+fi
 say "  langkah   : 1) snapshot kondisi sekarang ke $DIR/pre-restore-*.dump  2) pg_restore --clean --if-exists"
 say "  jalan kembali: restore.sh --file <snapshot pre-restore> dengan opsi yang sama"
 if [ "$YES" -ne 1 ]; then
@@ -82,5 +97,20 @@ if ! pg_restore --single-transaction --exit-on-error --clean --if-exists --no-ow
   printf 'Snapshot kondisi sebelum restore ada di: %s\n' "${SNAP:-$DIR/pre-restore-*.dump}" >&2
   printf 'Kembali ke kondisi itu bila perlu: restore.sh --env-file "%s" --file "%s" --dir "%s" --app "%s" --yes\n' "$ENVF" "${SNAP:-<snapshot>}" "$DIR" "${SHARED%/shared}" >&2
   exit 1
+fi
+if [ -n "$SFILE" ]; then
+  SNEW="$SHARED/.storage.new.$$"
+  SOLD="$SHARED/.storage.old.$$"
+  rm -rf "$SNEW" "$SOLD"
+  mkdir -p "$SNEW"
+  chmod 700 "$SNEW"
+  if ! tar -xzf "$SFILE" -C "$SNEW"; then
+    rm -rf "$SNEW"
+    die "gagal mengekstrak arsip storage $SFILE. DB sudah dipulihkan; storage lama tidak disentuh."
+  fi
+  [ -d "$SHARED/storage" ] && mv "$SHARED/storage" "$SOLD"
+  mv "$SNEW" "$SHARED/storage"
+  rm -rf "$SOLD"
+  say "Storage dipulihkan dari $SFILE ke $SHARED/storage."
 fi
 say "Restore selesai. Cek /api/health dan satu layar utama."

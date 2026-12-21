@@ -48,6 +48,8 @@ fi
 PORT="$(env_get "$ENVF" PORT)"
 [ -n "$PORT" ] || die "PORT tidak ada di $ENVF. Isi PORT=<angka> (satu sumber untuk PM2, Nginx, dan health check)."
 case "$PORT" in *[!0-9]*) die "PORT di $ENVF harus angka" ;; esac
+BUILD_MEM_MB="${NINI_BUILD_MAX_OLD_SPACE_MB:-1024}"
+case "$BUILD_MEM_MB" in ''|*[!0-9]*) die "NINI_BUILD_MAX_OLD_SPACE_MB harus angka" ;; esac
 # Env yang dibaca kode aplikasi (lihat nini-backend/guides/data.md, "Env aplikasi"). Nilai tidak dicetak.
 for key in APP_URL BETTER_AUTH_SECRET DATABASE_URL; do
   [ -n "$(env_get "$ENVF" "$key")" ] || die "$key tidak ada atau kosong di $ENVF. Lengkapi dulu (daftar lengkap: nini-backend/guides/data.md)."
@@ -84,6 +86,10 @@ done
 OUTDIR="$(drizzle_out_dir "$SCAN")"
 git -C "$SRC" archive HEAD "$OUTDIR" 2>/dev/null | tar -x -C "$SCAN" 2>/dev/null || true
 grep -q '"db:migrate"' "$SCAN/package.json" || die "package.json tidak punya skrip db:migrate. Tambahkan \"db:migrate\": \"drizzle-kit migrate\" (lihat nini-backend/guides/data.md)."
+TRACKED_STORAGE="$(git -C "$SRC" ls-tree -r --name-only HEAD -- storage 2>/dev/null | grep -vE '^storage/\.gitkeep$' || true)"
+if [ -n "$TRACKED_STORAGE" ]; then
+  die "commit $SHA melacak berkas di dalam 'storage/'. Keluarkan dari git (git rm --cached) dan tambahkan storage/ ke .gitignore supaya unggahan pengguna di shared/storage tidak tertimpa saat deploy."
+fi
 if has_drizzle_config "$SCAN"; then
   if ! ls "$SCAN/$OUTDIR"/*.sql >/dev/null 2>&1; then
     die "drizzle.config ada tetapi folder migrasi '$OUTDIR' tidak ada atau tanpa berkas .sql di commit $SHA. Jalankan drizzle-kit generate dan commit hasilnya; skrip tidak memindai tanpa migrasi."
@@ -117,7 +123,7 @@ say "Rencana deploy"
 say "  aplikasi : $APP (pm2: $PM2_APP, port $PORT)"
 say "  sumber   : $BRANCH @ $SHA"
 say "  rilis    : $RELNAME (rilis sebelumnya: ${PREV:-tidak ada})"
-say "  urutan   : salin kode, npm ci, build, cadangan DB, migrasi, ganti symlink current, pm2 reload, cek $HURL"
+say "  urutan   : salin kode, tautkan .env & shared/storage, npm ci, build (batas RAM build ${BUILD_MEM_MB}MB), cadangan DB, migrasi, ganti symlink current, pm2 reload, cek $HURL"
 say "  gagal    : symlink dikembalikan otomatis ke rilis sebelumnya (bila ada); deploy pertama atau rilis lama hilang: pm2 stop dan current dilepas. DB dipulihkan manual dari cadangan"
 say "  simpan   : 3 rilis terbaru (plus current, sebelumnya, dan last-good)"
 if [ "$YES" -ne 1 ]; then
@@ -160,12 +166,24 @@ trap 'on_signal TERM 143' TERM
 trap 'on_signal PIPE 141' PIPE
 
 # --- eksekusi ---
-mkdir -p "$APP/releases" "$APP/backups"
+mkdir -p "$APP/releases" "$APP/backups" "$APP/shared/storage"
+chmod 700 "$APP/shared/storage"
 mkdir "$REL" 2>/dev/null || die "rilis $RELNAME sudah ada (deploy beruntun dalam satu detik). Tunggu sebentar lalu ulangi."
 git -C "$SRC" archive HEAD | tar -x -C "$REL"
 ln -s "$ENVF" "$REL/.env"
-say "[1/6] build"
-(cd "$REL" && npm ci && npm run build) || die "build gagal. Rilis $RELNAME dibiarkan untuk diperiksa; current tidak berubah."
+rm -f "$REL/storage/.gitkeep" 2>/dev/null || true
+rmdir "$REL/storage" 2>/dev/null || true
+[ ! -e "$REL/storage" ] || die "folder 'storage' di rilis baru tidak kosong; batalkan agar shared/storage aman."
+ln -s "$APP/shared/storage" "$REL/storage"
+say "[1/6] build (batas RAM build ${BUILD_MEM_MB}MB)"
+BUILD_NODE_OPTS="--max-old-space-size=$BUILD_MEM_MB"
+if [ -n "${NODE_OPTIONS:-}" ]; then
+  case " $NODE_OPTIONS " in
+    *"--max-old-space-size="*) BUILD_NODE_OPTS="$NODE_OPTIONS" ;;
+    *) BUILD_NODE_OPTS="$NODE_OPTIONS $BUILD_NODE_OPTS" ;;
+  esac
+fi
+(cd "$REL" && npm ci && NODE_OPTIONS="$BUILD_NODE_OPTS" npm run build) || die "build gagal. Rilis $RELNAME dibiarkan untuk diperiksa; current tidak berubah."
 
 say "[2/6] cadangan database sebelum migrasi"
 rc=0

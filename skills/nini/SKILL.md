@@ -1,6 +1,6 @@
 ---
 name: nini
-description: Pakai saat membuat, mengubah, atau menyiapkan deploy aplikasi web Niniworks (aplikasi bisnis, kasir, dashboard, login). Ini skill PM: memahami permintaan, memilih skill peran, mengatur urutan kerja. Panggil di awal sebelum desain atau kode.
+description: "Use when creating, modifying, or preparing to deploy Niniworks business web apps (POS, cashier, dashboard, finance, auth). Pakai di awal sebagai skill PM untuk memahami permintaan, memilih skill peran, dan mengatur urutan kerja sebelum desain atau kode."
 ---
 
 # nini (PM Niniworks)
@@ -43,4 +43,6 @@ Panggil dengan nama lewat alat skill. Bila agent tidak punya alat itu, baca berk
 - `guides/stack.md`: stack standar dan kapan boleh menyimpang
 - `guides/arsitektur.md`: struktur, worker, izin, audit, versi standar
 - `guides/cara-membuat-app.md`: alur desain sampai izin deploy
+- `guides/adopsi-app-lama.md`: penerapan aman ke aplikasi atau VPS lama tanpa kehilangan data
+- `guides/serah-terima.md`: checklist serah terima beli putus ke klien
 - `guides/demo.md`: aturan versi demo

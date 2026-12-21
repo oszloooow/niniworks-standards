@@ -76,3 +76,9 @@ export async function GET() {
 }
 ```
 Jangan menampilkan pesan galat atau detail koneksi di jawabannya.
+
+## Unggahan berkas (shared/storage)
+- Simpan unggahan pengguna di folder `./storage` (di VPS otomatis di-symlink oleh `deploy.sh` ke `<app-dir>/shared/storage` agar tidak hilang saat rilis baru dipasang atau rilis lama dipangkas) atau di penyimpanan objek seperti Cloudflare R2.
+- Jangan menulis unggahan pengguna ke `public/uploads/` atau melacak folder `storage/` di git (tambahkan `/storage` ke `.gitignore`).
+- Sajikan berkas lewat route handler yang mengecek sesi dan izin, sanitasi nama berkas (`path.basename`), dan validasi jenis MIME serta ukuran maksimum.
+- `backup.sh` otomatis mengarsipkan `shared/storage` ke `*.storage.tar.gz` bila ada isinya.

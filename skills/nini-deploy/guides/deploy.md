@@ -4,7 +4,7 @@ Skrip dan templat ada di repo standar: `skills/nini-deploy/scripts/deploy.sh`, `
 
 `deploy.sh` berjalan DI VPS, dijalankan pemilik (atau agen lewat SSH atas izin eksplisit) terhadap checkout git di server (`--source <folder repo>`), bukan dari laptop. Skrip tidak mengirim kode dari luar; ia mengambil commit HEAD checkout itu (`git archive`), jadi `git pull` (atau checkout branch yang ditinjau) di server dilakukan dulu oleh pemilik.
 
-Tata letak di server: `<app-dir>/releases/<rilis>/`, `current` (symlink ke rilis aktif), `shared/.env` (izin 600), `backups/`. Pemasangan pertama Nginx, PM2, dan Cloudflare dikerjakan pemilik server dengan templat di atas (perintah `sudo` dijalankan pemilik, tidak oleh skrip).
+Tata letak di server: `<app-dir>/releases/<rilis>/`, `current` (symlink ke rilis aktif), `shared/.env` (izin 600), `shared/storage/` (izin 700, ditautkan ke `releases/<rilis>/storage` agar unggahan pengguna tidak hilang saat rilis berganti), `backups/`. Untuk memindahkan aplikasi lama yang masih berbentuk folder datar tanpa menghapus data atau `.env`, jalankan `skills/nini-deploy/scripts/adopt-existing.sh <folder-lama> --to <app-dir>` (DRY-RUN bawaan, `--yes` lalu ketik `adopt`). Pemasangan pertama Nginx, PM2, dan Cloudflare dikerjakan pemilik server dengan templat di atas (perintah `sudo` dijalankan pemilik, tidak oleh skrip).
 
 Pemasangan pertama (sekali per aplikasi, oleh pemilik server; perintah sudo dijalankan pemilik):
 1. Buat `<app-dir>/{releases,shared,backups}`. Nama folder `<app-dir>` (mis. `/srv/apps/nini-kasir`) sekaligus nama PM2: satu sumber untuk `ecosystem.config.js`, `deploy.sh`, dan `rollback.sh`. Lalu klon seluruh repo standar ke server (mis. `~/niniworks-standards`), bukan hanya folder `scripts/`: `deploy.sh` memakai `lib.sh`, `../../nini-server/scripts/common.sh`, dan `backup.sh` lewat jalur relatif di repo itu.
@@ -19,7 +19,7 @@ Prasyarat: izin eksplisit; `npx tsc --noEmit`, `npm test`, `npm run build` hijau
 
 1. Cadangkan database (`pg_dump` ke berkas bertanggal), catat lokasinya.
 2. Catat versi yang sedang jalan (commit atau rilis) untuk rollback.
-3. Pasang versi baru: ambil kode, `npm ci`, `npm run build`.
+3. Pasang versi baru: ambil kode, tautkan `.env` dan `shared/storage`, `npm ci`, `npm run build` (batas RAM build bawaan `NINI_BUILD_MAX_OLD_SPACE_MB=1024` lewat `NODE_OPTIONS` agar tidak memicu OOM di VPS bersama).
 4. Migrasi (`drizzle-kit`). Bila menghapus data: berhenti dan minta persetujuan terpisah.
 5. Restart PM2. Konfigurasi: `node_modules/.bin/next start -p <PORT> -H 127.0.0.1`, `max_memory_restart: '500M'`.
 6. Cek `GET /api/health` (harus 200 `{ok:true}`; route-nya ditulis oleh `nini-backend`, lihat `nini-backend/guides/data.md`; belum ada berarti deploy ditunda) dan satu layar utama.

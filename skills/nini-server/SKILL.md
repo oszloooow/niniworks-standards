@@ -1,6 +1,6 @@
 ---
 name: nini-server
-description: Pakai untuk urusan VPS Niniworks: memantau aplikasi dan port, RAM, disk, log, cadangan dan uji restore, pembaruan sistem, sertifikat, firewall, dan langkah saat aplikasi mati.
+description: "Use for Niniworks VPS operations including monitoring apps and ports, RAM, disk, PM2 or Nginx logs, daily backups, restore drills, updates, SSL certificates, firewall, and incidents. Pakai untuk pemantauan dan perawatan server."
 ---
 
 # nini-server

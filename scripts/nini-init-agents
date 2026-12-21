@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# nini-init-agents: sisipkan atau perbarui blok standar Niniworks di AGENTS.md proyek
+# tanpa menghapus blok Next.js 16 (<!-- BEGIN:nextjs-agent-rules -->) atau catatan proyek lain.
+set -euo pipefail
+
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SRC="$REPO_DIR/AGENTS.md"
+TARGET_DIR="${1:-.}"
+
+if [ ! -d "$TARGET_DIR" ]; then
+  echo "GAGAL: folder tidak ditemukan: $TARGET_DIR" >&2
+  exit 2
+fi
+if [ ! -f "$SRC" ]; then
+  echo "GAGAL: berkas sumber tidak ditemukan: $SRC" >&2
+  exit 2
+fi
+
+DEST="$TARGET_DIR/AGENTS.md"
+BEGIN_MARK="<!-- BEGIN:niniworks-standards -->"
+END_MARK="<!-- END:niniworks-standards -->"
+
+if command -v node >/dev/null 2>&1; then
+  node - "$SRC" "$DEST" "$BEGIN_MARK" "$END_MARK" <<'EOF'
+const fs = require("node:fs");
+const [src, dest, beginMark, endMark] = process.argv.slice(2);
+const body = fs.readFileSync(src, "utf8").trimEnd();
+const block = `${beginMark}\n${body}\n${endMark}\n`;
+
+if (!fs.existsSync(dest)) {
+  fs.writeFileSync(dest, block, "utf8");
+  console.log(`Dibuat: ${dest}`);
+  process.exit(0);
+}
+
+const existing = fs.readFileSync(dest, "utf8");
+const start = existing.indexOf(beginMark);
+const end = existing.indexOf(endMark);
+
+if (start !== -1 && end !== -1 && end > start) {
+  const before = existing.slice(0, start);
+  const after = existing.slice(end + endMark.length).replace(/^\r?\n/, "");
+  const next = `${before}${block}${after}`;
+  fs.writeFileSync(dest, next, "utf8");
+  console.log(`Diperbarui: ${dest}`);
+} else {
+  const sep = existing.endsWith("\n\n") ? "" : existing.endsWith("\n") ? "\n" : "\n\n";
+  fs.writeFileSync(dest, `${existing}${sep}${block}`, "utf8");
+  console.log(`Disisipkan: ${dest}`);
+}
+EOF
+else
+  echo "GAGAL: node dibutuhkan untuk menjalankan nini-init-agents." >&2
+  exit 2
+fi

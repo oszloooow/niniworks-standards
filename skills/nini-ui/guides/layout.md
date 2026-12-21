@@ -22,6 +22,9 @@ Status bersudut 6px dan tidak pernah berbayangan. Komponen dan props sama; beda 
 ## Tombol
 - Satu tinggi 44px. Label satu baris (`whitespace-nowrap`, ikon `shrink-0`); wadahnya yang turun baris (`flex max-w-full flex-wrap gap-2`).
 - Aksi per baris sama lebar: pakai `ActionGroup`.
+- Kartu yang bisa dipilih atau diklik (mis. katalog kasir): pakai `InteractiveCard` (atau `cardButtonClass`) berbasis `<button type="button">`, bukan `Button` aksi satu baris atau `<div onClick>`.
+- Konteks non-CSS (`opengraph-image.tsx`, `manifest.ts`, canvas): pakai `nwTokens` dari `niniworks-base`.
+- Halaman HTML statis non-Next.js (mis. landing page `niniworks.com`): muat `https://template.niniworks.com/tokens.css` dan pasang `data-gaya="fun"` atau `data-gaya="pro"` pada `<html>`.
 - Layout data mengikuti lebar wadah (`@container`): kartu bila wadah < 672px, tabel bila lebih.
 - Tanpa `truncate` di sel tabel (pakai `break-words`). `overflow-hidden` bukan perbaikan.
 - Cek lebar: 320, 360, 390, 600, 768, 820, 1024, 1280, 1920, 2560px, plus 667x375 dan 844x390, untuk semua peran.

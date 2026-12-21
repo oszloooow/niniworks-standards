@@ -1,6 +1,6 @@
 ---
 name: nini-qa
-description: Pakai setelah kode selesai dan sebelum meminta izin deploy aplikasi Niniworks: menjalankan test, tsc, build, pemeriksa standar, cek keamanan dan tampilan. Kerja belum selesai sebelum QA lolos.
+description: "Use after finishing code and before requesting deploy of any Niniworks app to run Vitest, tsc, build, nini-check, security checks, and responsive viewport checks. Pakai sebagai gerbang kualitas wajib sebelum minta izin deploy."
 ---
 
 # nini-qa
@@ -23,6 +23,10 @@ Gerbang sebelum deploy. Jalankan sendiri dan tempel hasilnya; jangan klaim lolos
 - OTP kedaluwarsa saat mengetik password baru: pesan dan kirim ulang, password tidak hilang.
 - Data antar pengguna tidak bocor; aksi tanpa izin ditolak server.
 - Profil `web`, di alamat yang sudah terpasang: tempel alamat aplikasi di WhatsApp, gambar pratinjau muncul dengan nama atau logo yang benar. Sebelum deploy butir ini dicatat "belum diuji", lalu diuji setelah deploy.
+
+## Mode aplikasi baru vs maintenance aplikasi lama
+- **Aplikasi baru / standar v2** (punya `nini.json`): wajib `scripts/nini-check` penuh keluar 0. Bila aplikasi berada di subfolder repo (mis. `full-app/`), jalankan pemeriksaan penuh pada subfolder aplikasi itu dan `scripts/nini-check --security-only` pada root repo.
+- **Maintenance aplikasi lama (pra-v2)** (belum punya `nini.json` dan pemilik hanya meminta perbaikan bug/perubahan kecil, bukan migrasi v2): wajib `npx tsc --noEmit`, `npm test`, `npm run build`, dan `scripts/nini-check --security-only .` keluar 0. Catat di laporan QA bahwa aplikasi masih pra-v2.
 
 ## Panduan
 - `guides/test.md`: apa yang diuji dan bagaimana

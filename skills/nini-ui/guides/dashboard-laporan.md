@@ -20,3 +20,6 @@ Satu pola: periode, filter, angka ringkasan, grafik, tabel rinci, export Excel, 
 - Export Excel menetralkan sel berawalan rumus (`neutralizeCell`), membatasi 10.000 baris (`ExportTooLargeError`).
 - Cetak tanpa sidebar, tombol, dan kredit Niniworks; impor `report/print.css`. Export tidak memuat kredit Niniworks.
 - `periodRange(period, now)`: ambil `now` sesudah mount (`useEffect`).
+
+## Dokumen resmi (`DocumentSheet`)
+Invoice, nota, kwitansi, surat jalan, dan berita acara memakai `DocumentSheet` dari item `report` (di atas kertas putih dengan tinta hitam saat dicetak). Tanpa sidebar, tombol, dan kredit Niniworks.

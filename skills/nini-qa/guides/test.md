@@ -20,7 +20,14 @@ Yang diperiksa:
 - `og-image` (hanya profil `web`): harus ada `app/opengraph-image`, `openGraph.images`, atau `ninimetadata()`, dan `metadataBase` (sudah termasuk di `ninimetadata()`). Pemeriksa hanya melihat kode; gambarnya tetap diuji di WhatsApp.
 - `secret-env`, `secret-key`, `secret-token`: `.env` dilacak atau tidak diabaikan git, kunci privat, pola token API. Nilainya tidak pernah dicetak.
 - `query-token`: token, password, atau kode di query string (`?token=`).
-- Dilewati: `node_modules`, `.next`, `out`, `.git`, `dist`, `build`, `coverage`, `public/r`.
+- `server-import-in-client`: berkas `"use client"` mengimpor `auth/server` atau `email/send`.
+- `unguarded-admin-export`: `createAccount` atau `setActive` diekspor langsung dari berkas `"use server"`.
+- `tracked-runtime-data`: berkas data/unggahan runtime (`storage/`, `uploads/`, `public/uploads/`, `*.db`, `*.sqlite*`) dilacak git.
+- `missing-health`, `missing-db-migrate`: proyek ber-`drizzle.config` tanpa route `/api/health` atau skrip `"db:migrate"` di `package.json`.
+- `kit-lama` (peringatan, tidak menggagalkan): salinan `src/ui/niniworks/` tanpa `kit-version.ts` atau lebih lama dari versi kit terbaru.
+- `--security-only`: hanya memeriksa `secret-env`, `secret-key`, `secret-token`, `query-token`, `server-import-in-client`, `unguarded-admin-export`, dan `tracked-runtime-data` (tanpa aturan gaya, `nini.json`, `data-gaya`, atau `og-image`). Dipakai untuk maintenance aplikasi lama pra-v2 atau memindai root repo yang menaruh aplikasi v2 di subfolder (mis. `full-app/`).
+- Dilewati dari seluruh pemeriksaan: `node_modules`, `.next`, `out`, `.git`, `dist`, `build`, `coverage`, `public/r`.
+- Dilewati dari aturan gaya saja (`secret-*` dan `query-token` tetap diperiksa): `tokens.css`, `src/ui/niniworks/`, berkas metadata/gambar server (`opengraph-image.*`, `twitter-image.*`, `icon.tsx`, `apple-icon.tsx`, `manifest.ts`/`.js`), serta berkas uji dan skrip non-layar (`*.test.*`, `*.spec.*`, `__tests__/`, `scripts/`).
 
 Rahasia (`secret-*`) tidak pernah bisa dikecualikan dengan `nini-ignore`; hanya di folder `test`/`tests`/`fixture`/`fixtures` boleh `nini-fixture-ignore: alasan`, dan itu tetap dilaporkan. Berkas yang dilewati (folder diabaikan, biner, kode di atas 1 MB untuk aturan gaya) dicantumkan di bagian "Dilewati" dan di `skipped` pada `--json`.
 

@@ -1,11 +1,11 @@
 ---
 name: nini-ui
-description: Pakai bila membuat atau mengubah layar aplikasi Niniworks: layout, sidebar, tabel, form, modal, toast, dashboard, laporan, login, warna, teks. Wajib memakai komponen dari template.niniworks.com, bukan membuat sendiri.
+description: "Use when building or editing Niniworks app screens, UI/UX, layouts, sidebars, tables, comboboxes, forms, modals, toasts, dashboards, reports, print documents, login, colors, or copy. Pakai komponen standar dari template.niniworks.com, bukan membuat sendiri."
 ---
 
 # nini-ui (frontend dan desain)
 
-Pakai komponen standar. Jangan menulis tombol, input uang, input password, tabel, atau modal sendiri. Baca `src/ui/niniworks/README.md` di aplikasi sebelum memakai komponen.
+Pakai komponen standar. Jangan menulis tombol, input uang, input password, pilihan cari, tabel, atau modal sendiri. Baca `src/ui/niniworks/README.md` di aplikasi sebelum memakai komponen.
 
 ## Pasang
 `npx shadcn@latest add https://template.niniworks.com/r/niniworks-all.json` (atau item satuan: `niniworks-base`, `form-kit`, `app-shell`, `feedback`, `data-table`, `auth`, `pages`, `chart`, `report`). Impor `tokens.css` setelah `@import "tailwindcss"`, pasang `jakarta.variable` dan `ToastProvider`, dan `data-gaya="pro"|"fun"` di `<html>` (`readGaya(nini)`; `nini.json` mencatat `gaya`). Tanpa `data-gaya` token gaya tidak berlaku.
@@ -14,7 +14,8 @@ Pakai komponen standar. Jangan menulis tombol, input uang, input password, tabel
 - Warna lewat variabel token. Aksen `#ff6a00`, tombol utama `#c2410c`, latar `#fbf8f3`, tinta `#1f1a14`. Mode terang saja. Tanpa hex mentah di komponen.
 - Plus Jakarta Sans. Semua teks Bahasa Indonesia.
 - Kontrol tinggi 44px, label tombol satu baris, tanpa scroll horizontal di 320 sampai 2560px dan HP mendatar.
-- Uang pakai `MoneyInput`, desimal pakai `DecimalInput`, password pakai `PasswordInput`, OTP pakai `OtpInput`. Bukan `<input>` biasa.
+- Uang pakai `MoneyInput`, desimal pakai `DecimalInput`, password pakai `PasswordInput`, OTP pakai `OtpInput`, pilihan cari dengan tambah cepat pakai `Combobox` (`SearchableSelect`), kartu yang bisa diklik pakai `InteractiveCard`. Bukan `<input>` atau `<button>` biasa.
+- Warna untuk konteks non-CSS (`opengraph-image.tsx`, `manifest.ts`, canvas) pakai `nwTokens`. Dokumen cetak resmi (invoice, nota, kwitansi, surat jalan) pakai `DocumentSheet`.
 - Tombol simpan tidak bisa diklik dua kali; isian tidak hilang saat gagal; error di bawah field.
 - Setiap daftar punya tampilan memuat, kosong (`EmptyState`), dan gagal (`ErrorState` dengan "Coba lagi").
 - Izin: menyembunyikan menu atau tombol hanya merapikan tampilan. Server wajib mengecek lagi (lihat `nini-backend`).

@@ -1,6 +1,6 @@
 ---
 name: nini-deploy
-description: Pakai bila aplikasi Niniworks akan dipasang ke VPS produksi atau harus dikembalikan ke versi lama. Selalu minta konfirmasi eksplisit dulu; jangan deploy atau push ke main tanpa itu.
+description: "Use when deploying a Niniworks app to the production VPS or rolling back a release. Pakai saat akan deploy atau rollback, selalu minta konfirmasi eksplisit pemilik dulu dan jangan pernah deploy atau push ke main tanpa izin."
 ---
 
 # nini-deploy
@@ -20,4 +20,4 @@ Aplikasi bind ke `127.0.0.1` di belakang Nginx dan Cloudflare, dengan batas per 
 ## Panduan
 - `guides/deploy.md`: langkah rinci
 - `guides/rollback.md`: kembali ke versi lama
-- `scripts/deploy.sh`, `scripts/rollback.sh` (DRY-RUN bawaan, `--yes` setelah izin) dan `templates/` (PM2, Nginx, `nginx-zones.conf`, aturan Cloudflare)
+- `scripts/deploy.sh`, `scripts/rollback.sh`, `scripts/adopt-existing.sh` (DRY-RUN bawaan, `--yes` setelah izin) dan `templates/` (PM2, Nginx, `nginx-zones.conf`, aturan Cloudflare)

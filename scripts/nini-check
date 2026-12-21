@@ -27,6 +27,7 @@ export LC_COLLATE=C
 # Satu-satunya sumber versi standar. Ubah di sini saja; tests/nini-check.sh
 # memastikan contoh nini.json di skill dan docs memakai nilai yang sama.
 NINI_STANDARD_VERSION="2.0.0"
+NINI_LATEST_KIT_VERSION="2.1.0"
 
 # Bandingkan prerelease sesuai aturan semver: cetak -1, 0, atau 1.
 cmp_pre() {
@@ -79,6 +80,7 @@ cmp_ver() {
 if [ "${NINI_CHECK_LIB:-}" = 1 ]; then return 0 2>/dev/null || exit 0; fi
 
 JSON=0
+SEC_ONLY=0
 DIR=""
 ENDOPT=0
 for arg in "$@"; do
@@ -86,16 +88,18 @@ for arg in "$@"; do
     case "$arg" in
       --) ENDOPT=1; continue ;;
       --json) JSON=1; continue ;;
+      --security-only) SEC_ONLY=1; continue ;;
       --version) echo "nini-check, standar $NINI_STANDARD_VERSION"; exit 0 ;;
       -h|--help)
         cat <<HELP
 nini-check: pemeriksa standar Niniworks (standar $NINI_STANDARD_VERSION)
 
-Pakai: nini-check [--json] [--] [folder]
-  folder     folder aplikasi yang diperiksa (bawaan: folder saat ini)
-  --json     keluaran untuk mesin (JSON)
-  --version  tampilkan versi standar
-  --         akhir opsi (untuk folder yang namanya berawalan -)
+Pakai: nini-check [--json] [--security-only] [--] [folder]
+  folder           folder aplikasi yang diperiksa (bawaan: folder saat ini)
+  --json           keluaran untuk mesin (JSON)
+  --security-only  hanya periksa rahasia (.env, kunci privat, token API) dan query-token (untuk aplikasi lama pra-v2)
+  --version        tampilkan versi standar
+  --               akhir opsi (untuk folder yang namanya berawalan -)
 Keluar 0 bila tidak ada pelanggaran, 1 bila ada, 2 bila pemakaian salah.
 
 Pengecualian yang beralasan: tulis "nini-ignore: alasan" sebagai komentar pada baris
@@ -285,6 +289,7 @@ done < <(find -H "$ROOT" "${NOPRUNE[@]}" -type l -print0)
 # ---------- 1. nini.json ----------
 NJ="$ROOT/nini.json"
 prof=""
+if [ $SEC_ONLY -eq 0 ]; then
 if [ ! -f "$NJ" ]; then
   rec V "nini.json" 0 "nini-json" "nini.json tidak ada. Buat di root aplikasi: {\"standard\":\"$NINI_STANDARD_VERSION\",\"profile\":\"web\",\"gaya\":\"pro\"}." ""
 else
@@ -309,6 +314,7 @@ else
     case "$gaya" in pro|fun) ;; *) rec V "nini.json" 1 "nini-json" "\"gaya\" harus pro atau fun." "" ;; esac
   fi
 fi
+fi
 
 # ---------- 2. aturan per berkas kode ----------
 HEXV='#([0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})([^0-9A-Za-z_-]|$)'
@@ -330,8 +336,33 @@ while IFS= read -r -d '' f; do
   rel="${f#"$ROOT"/}"
   base="${f##*/}"
   src_for "$f"; g="$SRC"
-  # Query token berlaku di mana saja (termasuk kit); aturan gaya tidak untuk kit dan tokens.css.
+  # Query token dan kontrak keamanan server berlaku di mana saja (termasuk mode --security-only).
   scan "$g" "$rel" query-token "Token di query string. Taruh token di path atau badan permintaan, bukan di ?token=." "$QUERY_RE"
+  case "$rel" in
+    *.ts|*.tsx|*.js|*.jsx|*.mts|*.cts|*.mjs|*.cjs)
+      case "/$rel" in
+        */ui/niniworks/*|*.template.ts|*.template.tsx) ;;
+        *)
+          if LC_ALL=C grep -qaE "auth/server|email/send|createAccount|setActive" "$g" 2>/dev/null; then
+            strip_comments "$g" > "$TMP/strip" 2>/dev/null
+            if grep -qaE "^[[:space:]]*['\"]use client['\"][[:space:]]*;?" "$TMP/strip"; then
+              while IFS= read -r hit; do
+                [ -z "$hit" ] && continue
+                report "$g" "$rel" "${hit%%:*}" server-import-in-client "Komponen klien (\"use client\") mengimpor berkas server-only (auth/server atau email/send). Pindahkan ke server action atau route handler." "${hit#*:}"
+              done < <(LC_ALL=C grep -naE "(from[[:space:]]+|import\()[[:space:]]*['\"][^'\"]*(auth/server|email/send)" "$TMP/strip" 2>/dev/null)
+            fi
+            if grep -qaE "^[[:space:]]*['\"]use server['\"][[:space:]]*;?" "$TMP/strip"; then
+              while IFS= read -r hit; do
+                [ -z "$hit" ] && continue
+                report "$g" "$rel" "${hit%%:*}" unguarded-admin-export "createAccount atau setActive diekspor langsung dari berkas \"use server\" tanpa pemeriksaan pelaku. Bungkus lewat createAdminActions." "${hit#*:}"
+              done < <(LC_ALL=C grep -naE "export[[:space:]]+(async[[:space:]]+function|const|let|var)[[:space:]]+(createAccount|setActive)([^A-Za-z0-9_]|$)|export[[:space:]]*\{[^}]*[^A-Za-z0-9_](createAccount|setActive)([^A-Za-z0-9_]|$)" "$TMP/strip" 2>/dev/null)
+            fi
+          fi
+          ;;
+      esac
+      ;;
+  esac
+  if [ $SEC_ONLY -eq 1 ]; then continue; fi
   case "/$rel" in
     */ui/niniworks/*)
       kd="${rel%%ui/niniworks/*}ui/niniworks"
@@ -339,6 +370,14 @@ while IFS= read -r -d '' f; do
       continue ;;
   esac
   if [ "$base" = "tokens.css" ]; then recS "$rel" "tokens.css: tempat warna boleh didefinisikan"; continue; fi
+  case "/$rel" in
+    */opengraph-image.*|*/twitter-image.*|*/icon.tsx|*/icon.jsx|*/apple-icon.tsx|*/apple-icon.jsx|*/manifest.ts|*/manifest.js)
+      recS "$rel" "metadata atau gambar server: tidak membaca CSS, aturan gaya dilewati (rahasia dan query-token tetap diperiksa)"
+      continue ;;
+    *.test.ts|*.test.tsx|*.test.js|*.test.jsx|*.spec.ts|*.spec.tsx|*/scripts/*|*/__tests__/*)
+      recS "$rel" "berkas uji atau skrip non-layar: aturan gaya dilewati (rahasia dan query-token tetap diperiksa)"
+      continue ;;
+  esac
   if [ "$(wc -c < "$f" | tr -d ' ')" -gt $MAXSTYLE ]; then
     recS "$rel" "lebih dari 1 MB: aturan gaya (warna, tombol, input) tidak diperiksa; rahasia dan query-token tetap diperiksa"
     continue
@@ -373,6 +412,7 @@ while IFS= read -r -d '' f; do
 done < <(find -H "$ROOT" "${NOPRUNE[@]}" -type f \( -iname '*.ts' -o -iname '*.tsx' -o -iname '*.js' -o -iname '*.jsx' -o -iname '*.mjs' -o -iname '*.cjs' -o -iname '*.mts' -o -iname '*.cts' -o -iname '*.css' -o -iname '*.scss' -o -iname '*.html' -o -iname '*.vue' -o -iname '*.svelte' \) -print0)
 
 # ---------- 3. data-gaya pada <html> (komentar diabaikan) ----------
+if [ $SEC_ONLY -eq 0 ]; then
 found_html=0
 # <html> utuh (bukan <htmlfoo>), data-gaya utuh (bukan data-gayanya atau xdata-gaya).
 HTML_OPEN='<html([[:space:]>/]|$)'
@@ -389,6 +429,7 @@ done < <(find -H "$ROOT" "${NOPRUNE[@]}" -type f \( -name 'layout.tsx' -o -name 
 if [ $found_html -eq 0 ]; then
   rec V "(proyek)" 0 "data-gaya" "Tidak ada layout dengan <html> (app/layout.tsx atau index.html), jadi data-gaya tidak bisa diperiksa. Pasang data-gaya di <html>." ""
 fi
+fi
 
 # ---------- 4. gambar pratinjau link, profil web (komentar, kit, dan berkas test diabaikan) ----------
 # openGraph: { ... images ... } dengan kurung kurawal seimbang.
@@ -402,7 +443,7 @@ og_images() { # berkas -> 0 bila ada
     }
   } END { exit !found }'
 }
-if [ "$prof" = web ]; then
+if [ $SEC_ONLY -eq 0 ] && [ "$prof" = web ]; then
   og_img=0; og_base=0
   while IFS= read -r -d '' f; do
     rel="${f#"$ROOT"/}"
@@ -418,6 +459,32 @@ if [ "$prof" = web ]; then
   done < <(find -H "$ROOT" "${NOPRUNE[@]}" -type f -print0)
   [ $og_img -eq 1 ] || rec V "(proyek)" 0 "og-image" "Tidak ada gambar pratinjau link. Tambah app/opengraph-image, openGraph.images, atau ninimetadata(). Aplikasi klien memakai nama atau logo klien." ""
   [ $og_base -eq 1 ] || rec V "(proyek)" 0 "og-image" "Tidak ada metadataBase, jadi alamat gambar pratinjau tidak lengkap. Isi metadataBase di metadata layout." ""
+fi
+
+# ---------- 4b. kontrak deploy & versi kit (hanya mode penuh) ----------
+if [ $SEC_ONLY -eq 0 ]; then
+  has_drizzle=0
+  for dc in drizzle.config.ts drizzle.config.js drizzle.config.mjs drizzle.config.cjs drizzle.config.json; do
+    [ -f "$ROOT/$dc" ] && has_drizzle=1
+  done
+  if [ $has_drizzle -eq 1 ]; then
+    if [ ! -f "$ROOT/src/app/api/health/route.ts" ] && [ ! -f "$ROOT/app/api/health/route.ts" ] && [ ! -f "$ROOT/src/app/api/health/route.js" ] && [ ! -f "$ROOT/app/api/health/route.js" ]; then
+      rec V "src/app/api/health/route.ts" 0 "missing-health" "Aplikasi berdatabase (drizzle.config ada) belum punya route /api/health. deploy.sh membutuhkannya." ""
+    fi
+    if [ -f "$ROOT/package.json" ] && ! grep -q '"db:migrate"' "$ROOT/package.json"; then
+      rec V "package.json" 1 "missing-db-migrate" "package.json belum memuat skrip \"db:migrate\" (\"drizzle-kit migrate\"). deploy.sh membutuhkannya." ""
+    fi
+  fi
+  if [ -f "$ROOT/src/ui/niniworks/tokens.css" ]; then
+    if [ ! -f "$ROOT/src/ui/niniworks/kit-version.ts" ]; then
+      rec W "src/ui/niniworks" 0 "kit-lama" "Salinan kit belum memuat kit-version.ts (sebelum $NINI_LATEST_KIT_VERSION). Segarkan kit bila butuh komponen atau perbaikan terbaru." ""
+    else
+      kver="$(sed -nE 's/.*NINI_KIT_VERSION[[:space:]]*=[[:space:]]*["'\'']([^"'\'']+)["'\''].*/\1/p' "$ROOT/src/ui/niniworks/kit-version.ts" | head -1)"
+      if [ -n "$kver" ] && printf '%s' "$kver" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+' && [ "$(cmp_ver "$kver" "$NINI_LATEST_KIT_VERSION")" = "-1" ]; then
+        rec W "src/ui/niniworks/kit-version.ts" 1 "kit-lama" "Versi salinan kit ($kver) lebih lama dari $NINI_LATEST_KIT_VERSION." ""
+      fi
+    fi
+  fi
 fi
 
 # ---------- 5. rahasia (tanpa batas ukuran, grep mengalir) ----------
@@ -466,6 +533,22 @@ while IFS= read -r -d '' f; do
     rec V "$rel" 0 secret-env "$rel ada tetapi .gitignore tidak mengecualikannya. Tambahkan .env dan .env.* ke .gitignore." ""
   fi
 done < <(find -H "$ROOT" "${NOPRUNE[@]}" -type f \( -name '.env' -o -name '.env.*' \) -print0)
+
+# data runtime dan unggahan tidak boleh dilacak git
+if [ $ISGIT -eq 1 ]; then
+  while IFS= read -r tracked; do
+    [ -z "$tracked" ] && continue
+    case "$tracked" in
+      *.gitkeep) continue ;;
+      test/*|tests/*|__tests__/*|fixture/*|fixtures/*) continue ;;
+    esac
+    case "$tracked" in
+      storage/*|uploads/*|public/uploads/*|*.db|*.sqlite|*.sqlite3)
+        rec V "$tracked" 0 "tracked-runtime-data" "Berkas data atau unggahan runtime dilacak git. Saat deploy atau reset git, data lama bisa tertimpa atau bocor. Simpan di shared/storage (di luar git) dan masukkan ke .gitignore." ""
+        ;;
+    esac
+  done < <(git -C "$ROOT" ls-files 2>/dev/null)
+fi
 
 # ---------- keluaran ----------
 cnt() { wc -l < "$1" | tr -d ' '; }

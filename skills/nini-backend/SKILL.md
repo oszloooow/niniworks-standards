@@ -1,6 +1,6 @@
 ---
 name: nini-backend
-description: Pakai bila membuat atau mengubah sisi server aplikasi Niniworks: skema data Drizzle, izin dan peran, login Better Auth, OTP, undangan, reset password, email SMTP, server action, audit log.
+description: "Use when building or changing Niniworks server code, PostgreSQL Drizzle schema, RBAC permissions, Better Auth login, OTP, invites, password reset, SMTP email, server actions, or audit logs. Pakai untuk semua pekerjaan sisi server."
 ---
 
 # nini-backend

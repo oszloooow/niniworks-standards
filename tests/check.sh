@@ -8,7 +8,7 @@ bad() { echo "FAIL $1"; FAILS=$((FAILS+1)); }
 check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 
 SKILLS="nini nini-ui nini-backend nini-qa nini-deploy nini-server"
-GUIDES_nini="pembagian-kerja stack arsitektur cara-membuat-app demo"
+GUIDES_nini="pembagian-kerja stack arsitektur cara-membuat-app demo adopsi-app-lama serah-terima"
 GUIDES_nini_ui="dashboard-laporan layout navigasi tabel form-input modal-notifikasi perilaku-layar identitas-teks"
 GUIDES_nini_backend="data izin auth email"
 GUIDES_nini_qa="test keamanan"
@@ -144,5 +144,44 @@ check "spesifikasi: register tetap OK walau SMTP gagal, token #token=" "! grep -
 check "nini/SKILL.md: QA memuat nini-check" "grep -q 'nini-check' '$REPO/skills/nini/SKILL.md'"
 check "batas server action (semua POST halaman) disebut di panduan auth dan deploy" "grep -q 'setiap POST ke halaman' '$REPO/skills/nini-backend/guides/auth.md' && grep -q 'setiap POST ke halaman' '$REPO/skills/nini-deploy/guides/deploy.md'"
 check "seed: link undangan hanya dicetak bila email tidak terkirim" "grep -q 'if (emailSent)' '$REPO/skills/nini-backend/guides/auth.md'"
+
+# --- scripts/nini-init-agents (koeksistensi dengan blok Next.js 16) ---
+IA="$H/init-agents"; mkdir -p "$IA/empty" "$IA/next16"
+printf '<!-- BEGIN:nextjs-agent-rules -->\n## Next rules\n<!-- END:nextjs-agent-rules -->\n' > "$IA/next16/AGENTS.md"
+bash "$REPO/scripts/nini-init-agents" "$IA/empty" >/dev/null 2>&1
+check "nini-init-agents membuat AGENTS.md baru" "[ -f '$IA/empty/AGENTS.md' ] && grep -q 'BEGIN:niniworks-standards' '$IA/empty/AGENTS.md'"
+bash "$REPO/scripts/nini-init-agents" "$IA/next16" >/dev/null 2>&1
+check "nini-init-agents mempertahankan blok Next.js 16" "grep -q 'BEGIN:nextjs-agent-rules' '$IA/next16/AGENTS.md' && grep -q 'BEGIN:niniworks-standards' '$IA/next16/AGENTS.md'"
+cp "$IA/next16/AGENTS.md" "$IA/next16.before"
+bash "$REPO/scripts/nini-init-agents" "$IA/next16" >/dev/null 2>&1
+check "nini-init-agents idempoten pada pemanggilan kedua" "cmp -s '$IA/next16.before' '$IA/next16/AGENTS.md' && [ \"\$(grep -c 'BEGIN:niniworks-standards' '$IA/next16/AGENTS.md')\" = 1 ]"
+
+# --- scripts/nini-create (bootstrap baru dan --adopt anti-hilang data) ---
+NC="$H/nc-fresh"; mkdir -p "$NC/src/ui/niniworks/auth/server" "$NC/src/ui/niniworks/auth/templates"
+echo '{"name":"nc-fresh","scripts":{}}' > "$NC/package.json"
+echo '{}' > "$NC/tsconfig.json"
+echo ':root {}' > "$NC/src/ui/niniworks/tokens.css"
+echo 'export const NINI_KIT_VERSION = "2.1.0";' > "$NC/src/ui/niniworks/kit-version.ts"
+for t in db auth-core nini-auth session actions drizzle.config seed-admin; do echo "// tpl $t" > "$NC/src/ui/niniworks/auth/server/$t.template.ts"; done
+echo "// tpl auth-client" > "$NC/src/ui/niniworks/auth/templates/auth-client.template.ts"
+for p in login lupa-password buat-password register; do echo "// tpl $p" > "$NC/src/ui/niniworks/auth/templates/$p-page.template.tsx"; done
+bash "$REPO/scripts/nini-create" "$NC" --gaya fun --profile web --app-name "Nini Uji" >/dev/null 2>&1; rc=$?
+check "nini-create menolak folder berisi package.json tanpa --adopt" "[ $rc -ne 0 ]"
+bash "$REPO/scripts/nini-create" "$NC" --gaya fun --profile web --app-name "Nini Uji" --adopt --skip-install >/dev/null 2>&1; rc=$?
+check "nini-create --adopt --skip-install sukses dan membuat berkas wajib" "[ $rc -eq 0 ] && [ -f '$NC/nini.json' ] && [ -f '$NC/src/app/api/health/route.ts' ] && [ -f '$NC/src/app/buat-password/page.tsx' ] && grep -q 'db:migrate' '$NC/package.json' && grep -q '/storage' '$NC/.gitignore'"
+bash "$REPO/scripts/nini-check" "$NC" >/dev/null 2>&1; rc=$?
+check "hasil nini-create --adopt lolos nini-check" "[ $rc -eq 0 ]"
+
+NA="$H/nc-adopt"; mkdir -p "$NA/data" "$NA/uploads" "$NA/src/lib" "$NA/src/app"
+echo '{"name":"nc-adopt","scripts":{}}' > "$NA/package.json"
+echo 'PORT=3000' > "$NA/.env"
+echo 'data-lama-db' > "$NA/data/lama.db"
+echo 'foto-lama' > "$NA/uploads/bukti.jpg"
+echo '// custom db' > "$NA/src/lib/db.ts"
+echo '// custom layout' > "$NA/src/app/layout.tsx"
+ck_before="$(cd "$NA" && cksum .env data/lama.db uploads/bukti.jpg src/lib/db.ts src/app/layout.tsx)"
+bash "$REPO/scripts/nini-create" "$NA" --gaya pro --profile web --adopt --skip-install >/dev/null 2>&1; rc=$?
+ck_after="$(cd "$NA" && cksum .env data/lama.db uploads/bukti.jpg src/lib/db.ts src/app/layout.tsx)"
+check "nini-create --adopt tidak pernah menimpa .env, data, uploads, atau kode lama" "[ $rc -eq 0 ] && [ \"$ck_before\" = \"$ck_after\" ]"
 
 echo; [ $FAILS -eq 0 ] && echo "SEMUA LULUS" || { echo "$FAILS GAGAL"; exit 1; }

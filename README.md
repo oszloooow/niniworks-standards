@@ -22,7 +22,10 @@ bash niniworks-standards/install.sh
 
 Skrip membuat symlink keenam skill ke `~/.claude/skills/` (Claude Code), `~/.agents/skills/` (Codex dan agent lintas-agent), dan `~/.gemini/config/skills/` (Gemini/Antigravity). Skrip tidak memakai sudo, membuang symlink lama `niniworks-app-blueprint`, dan berhenti dengan error bila ada folder asli bernama sama (tidak menimpa).
 
-IDE tanpa skill (Cursor, Windsurf, Copilot): salin `AGENTS.md` ke root proyek.
+IDE tanpa skill (Cursor, Windsurf, Copilot): jalankan helper agar blok Next.js 16 di `AGENTS.md` tidak tertimpa:
+```bash
+bash niniworks-standards/scripts/nini-init-agents <folder-proyek>
+```
 
 ## Komponen
 Registry shadcn di repo `niniworks-ui` (`https://template.niniworks.com`):
