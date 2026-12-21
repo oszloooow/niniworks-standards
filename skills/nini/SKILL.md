@@ -48,4 +48,5 @@ Panggil dengan nama lewat alat skill. Bila agent tidak punya alat itu, baca berk
 - `guides/cara-membuat-app.md`: alur desain sampai izin deploy
 - `guides/adopsi-app-lama.md`: penerapan aman ke aplikasi atau VPS lama tanpa kehilangan data
 - `guides/serah-terima.md`: checklist serah terima beli putus ke klien
-- `guides/demo.md`: aturan versi demo
+- `guides/demo.md`: standar versi demo (acuan NiniCafe: Demo Hub tanpa login, isolasi per sesi, switcher & reset)
+- `guides/pelajaran-lapangan.md`: selera pemilik dan jebakan teknis dari proyek nyata (landing, animasi, deploy aplikasi live)
