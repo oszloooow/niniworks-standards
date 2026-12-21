@@ -16,6 +16,7 @@ Status bersudut 6px dan tidak pernah berbayangan. Komponen dan props sama; beda 
 - Sidebar (desktop): logo di atas, menu per grup, badge angka, menu tak diizinkan disembunyikan (`visibleNav`), bisa diciutkan dan diingat. Kredit di bawah.
 - Sidebar harus muat tanpa digulir di 1024x768 dengan 12 menu; tautan logo dan semua tombolnya tetap 44px. Jangan memangkas tinggi tombol, rapatkan jarak antarmenu.
 - Topbar: judul halaman di kiri; `NotificationMenu` dan `AccountMenu` (profil, ganti password, keluar) di kanan.
+- Footer harus selalu menempel di bawah layar (sticky-bottom via layout `flex min-h-dvh flex-col` dengan `main` ber-`flex flex-1 flex-col` dan footer `mt-auto`). Bila konten lebih pendek dari 1 tinggi layar, footer tidak boleh ikut naik menggantung di tengah.
 - HP: 4 menu utama di bawah + "Lainnya". Tablet: sidebar ikon. Pakai `AppShell`.
 - Login: dua panel (identitas kiri, form kanan); HP satu kolom (`AuthLayout`).
 

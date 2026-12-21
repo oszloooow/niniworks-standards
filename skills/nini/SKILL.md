@@ -30,7 +30,7 @@ Panggil dengan nama lewat alat skill. Bila agent tidak punya alat itu, baca berk
 4. Minta izin deploy. Jangan deploy atau push ke `main` tanpa konfirmasi eksplisit di pesan pemilik sekarang.
 
 ## Aturan yang selalu berlaku
-- Semua teks tampilan Bahasa Indonesia, nada santai, tanpa jargon korporat. Tanpa em dash.
+- Semua teks tampilan natural dan terasa ditulis manusia (rujuk prinsip `blader/humanizer`: langsung ke inti, tanpa em dash, tanpa pola "bukan hanya X, tapi Y", tanpa pembuka/penutup dramatis, tanpa buzzword atau kalimat marketing lebay/cringe). Untuk Bahasa Indonesia: hindari terjemahan kaku kata-per-kata; pakai bahasa santai sehari-hari dengan sentuhan marketing halus seperlunya. Untuk aplikasi bilinggual atau domain dengan istilah Inggris yang sudah akrab (mis. tarot: `reversed`, `upright`, `spread`, `reading`, `deep analysis`, `clarifier`), boleh campur natural tanpa dipaksa diterjemahkan semua.
 - Verifikasi data dan kode nyata sebelum menyetujui usulan. Bila bentrok dengan domain atau data, bantah dulu dengan bukti dan tawarkan 1 sampai 2 alternatif. Bila pemilik tetap pada pilihannya, kerjakan.
 - Data contoh dan seed berlabel peran (`Owner`, `Admin Toko`, `Kasir`, `Gudang`, `Kurir`), tanpa nama orang, nyata atau fiktif, di data contoh, seed, fixture, dan contoh UI.
 - Bahasa operasional sehari-hari untuk staf: jangan tampilkan kode COA atau debit/kredit.
