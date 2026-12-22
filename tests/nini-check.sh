@@ -366,6 +366,28 @@ rm -r "$OG/public"
 printf '{ "standard": "2.0.0", "profile": "kiosk", "gaya": "pro" }\n' > "$OG/nini.json"
 og "profil kiosk tidak diwajibkan" "" ok
 
+# ---- gambar pratinjau link, situs HTML statis (tanpa Next.js) ----
+ST="$T/statis"; mkdir -p "$ST"; cp "$FX/clean/nini.json" "$ST/"
+st() { # nama isi-head ok|gagal
+  printf '<!doctype html>\n<html lang="id" data-gaya="pro">\n<head>\n%s\n</head>\n<body></body>\n</html>\n' "$2" > "$ST/index.html"
+  run "$ST"
+  if [ "$3" = ok ]; then [ $RC -eq 0 ] && ! has "[og-image]" && ok "$1" || bad "$1 (exit $RC)"
+  else [ $RC -eq 1 ] && has "[og-image]" && ok "$1" || bad "$1 (exit $RC)"; fi
+}
+st "statis og:image https lolos" '<meta property="og:image" content="https://toko.example/og.png" />' ok
+st "statis meta multibaris, content lebih dulu, lolos" '<meta content="https://toko.example/og.jpg?v=1"
+  property="og:image">' ok
+st "statis tanpa og:image gagal" '<meta property="og:title" content="Toko">' gagal
+st "statis og:image relatif gagal" '<meta property="og:image" content="/og.png">' gagal
+st "statis og:image http gagal" '<meta property="og:image" content="http://toko.example/og.png">' gagal
+st "statis og:image dalam komentar gagal" '<!-- <meta property="og:image" content="https://toko.example/og.png"> -->' gagal
+st "statis og:image:width saja tidak dihitung" '<meta property="og:image:width" content="https://toko.example/og.png">' gagal
+st "statis data-content tidak dihitung" '<meta property="og:image" data-content="https://toko.example/og.png">' gagal
+printf '{ "dependencies": { "next": "16.0.0" } }\n' > "$ST/package.json"
+st "proyek Next tidak lolos hanya lewat index.html" '<meta property="og:image" content="https://toko.example/og.png">' gagal
+rm "$ST/package.json"; : > "$ST/next.config.mjs"
+st "proyek dengan next.config tidak lolos hanya lewat index.html" '<meta property="og:image" content="https://toko.example/og.png">' gagal
+
 # ---- pengecualian metadata gambar server, uji, skrip, dan --security-only ----
 EX="$T/ex"; mkdir -p "$EX/src/app" "$EX/tests" "$EX/scripts"
 cp "$FX/clean/nini.json" "$EX/"

@@ -32,6 +32,7 @@ Wajib ada: `/login`, `/lupa-password`, `/buat-password` (token dari fragmen `#to
 
 ## Panduan (muat bila perlu)
 - `guides/dashboard-laporan.md`: kartu angka, grafik, laporan, export, cetak
+- `guides/landing.md`: landing page dan halaman promosi
 - `guides/layout.md`: dua gaya, sidebar, topbar, HP dan tablet, tombol
 - `guides/navigasi.md`: routing, breadcrumb, URL state, 403 dan 404, kiosk
 - `guides/tabel.md`: DataTable, pencarian, urut, kartu di HP

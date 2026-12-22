@@ -443,7 +443,28 @@ og_images() { # berkas -> 0 bila ada
     }
   } END { exit !found }'
 }
-if [ $SEC_ONLY -eq 0 ] && [ "$prof" = web ]; then
+# Situs HTML statis: index.html di root, tanpa next.config.* dan tanpa dependensi next.
+is_static() {
+  [ -f "$ROOT/index.html" ] && [ ! -L "$ROOT/index.html" ] || return 1
+  local f
+  while IFS= read -r -d '' f; do
+    case "${f##*/}" in
+      next.config.*) return 1 ;;
+      *) grep -qaE '"next"[[:space:]]*:' "$f" && return 1 ;;
+    esac
+  done < <(find -H "$ROOT" "${NOPRUNE[@]}" -type f \( -name 'next.config.*' -o -name package.json \) -print0)
+  return 0
+}
+# <meta property="og:image" content="https://..."> (urutan atribut bebas, boleh multibaris).
+og_meta() { # berkas -> 0 bila ada
+  tr '\n\r\t' '   ' < "$1" | grep -oaiE "<meta[[:space:]][^>]*>" \
+    | grep -aiE "[[:space:]]property[[:space:]]*=[[:space:]]*[\"']og:image[\"']" \
+    | grep -qaiE "[[:space:]]content[[:space:]]*=[[:space:]]*[\"']https://[^\"'/[:space:]]"
+}
+if [ $SEC_ONLY -eq 0 ] && [ "$prof" = web ] && is_static; then
+  src_for "$ROOT/index.html"; strip_comments "$SRC" > "$TMP/strip" 2>/dev/null
+  og_meta "$TMP/strip" || rec V "(proyek)" 0 "og-image" "Tidak ada gambar pratinjau link beralamat lengkap. Tambah <meta property=\"og:image\" content=\"https://...\"> di index.html. Aplikasi klien memakai nama atau logo klien." ""
+elif [ $SEC_ONLY -eq 0 ] && [ "$prof" = web ]; then
   og_img=0; og_base=0
   while IFS= read -r -d '' f; do
     rel="${f#"$ROOT"/}"
