@@ -1,6 +1,15 @@
-# Standar Versi Demo (Referensi: NiniCafe)
+# Standar Versi Demo (Referensi: NiniCafe & NiniOffice)
 
-Acuan resmi pembuatan demo site Niniworks adalah **NiniCafe** (`cafe.niniworks.com`, kode di `Pager` dengan `DEMO_MODE=true`). Prinsip utamanya: pengunjung langsung mencoba aplikasi asli tanpa login wall, data terisolasi per pengunjung, dan aplikasi live klien tidak tersentuh.
+Acuan resmi pembuatan demo site Niniworks adalah **NiniCafe** (`cafe.niniworks.com`, repo mandiri `ninicafe-demo`) dan **NiniOffice** (`office.niniworks.com`, repo mandiri `ninioffice-demo`). Prinsip utamanya: demo berdiri mandiri di repo terpisah, menjadi acuan standar visual & UX Niniworks untuk klien baru, pengunjung langsung mencoba aplikasi asli tanpa login wall, data terisolasi per pengunjung, dan aplikasi live klien tidak tersentuh.
+
+## 0. Kemandirian Repo & Standar Visual Demo
+- **Wajib repo terpisah dari aplikasi klien:** setiap demo hidup di repo sendiri dengan konvensi nama `<produk>-demo` (mis. `ninicafe-demo`, `ninioffice-demo`) di dalam folder `Niniworks/`.
+- **Tidak perlu link atau sync ke app klien lama:** banyak aplikasi klien lama memakai tampilan atau alur khusus yang berbeda dari standar Niniworks saat ini. Demo berdiri sendiri tanpa ketergantungan ke repo app klien.
+- **Acuan tampilan untuk klien baru (*what you demo is what the client gets*):** setiap app demo wajib mengikuti standar penuh Niniworks:
+  - Mempunyai `nini.json` di root dengan `standard`, `profile` (`web`/`kiosk`), `gaya` (`fun`/`pro`), dan `seo: "internal"` (atau `noindex`).
+  - Memakai design tokens & komponen standar dari `niniworks-ui` (`template.niniworks.com`).
+  - Menyajikan layar dan alur operasional interaktif asli (bukan mockup statis atau form tiruan).
+  - Lolos gerbang kualitas yang sama (`npx tsc --noEmit`, unit/integration test, `npm run build`, dan `nini-check`).
 
 ## 1. Halaman Utama `/` = Demo Hub (Tanpa Login Wall)
 - Jangan redirect `/` ke `/login` atau halaman staf yang terkunci password.
@@ -40,7 +49,7 @@ Acuan resmi pembuatan demo site Niniworks adalah **NiniCafe** (`cafe.niniworks.c
 ### Untuk Pengunjung Demo Hub
 1. Buka halaman utama demo (mis. `https://cafe.niniworks.com/`) tanpa perlu login.
 2. Pilih kartu peran atau modul yang ingin dicoba (mis. **Self-Order**, **Kasir / POS**, **Admin / Owner**, atau **Jadwal**).
-3. Bebas tambah, ubah, atau hapus data contoh — semua perubahan **hanya tersimpan di sesi browser kamu sendiri** dan tidak memengaruhi pengunjung lain atau data produksi.
+3. Bebas tambah, ubah, atau hapus data contoh, karena semua perubahan **hanya tersimpan di sesi browser kamu sendiri** dan tidak memengaruhi pengunjung lain atau data produksi.
 4. Gunakan bar mengambang (`Demo · <Modul> · Reset`) di pojok layar untuk pindah peran dengan cepat.
 5. Klik **Reset Data Demo** kapan saja bila ingin mengembalikan data ke kondisi seed awal.
 
@@ -52,12 +61,12 @@ Acuan resmi pembuatan demo site Niniworks adalah **NiniCafe** (`cafe.niniworks.c
 - **Footer minimal:** keterangan bagian dari seri demo Niniworks + info auto-cleanup saat tidak aktif.
 
 ### Checklist Implementasi untuk Developer / Agent
-1. Tambahkan flag `DEMO_MODE=true` di config server (pastikan default `false` dan tolak start bila DB berakhiran `_prod`).
+1. Buat repo mandiri `<produk>-demo` di dalam folder `Niniworks/` (terpisah dari repo aplikasi klien) dengan `nini.json` dan komponen `niniworks-ui`, lalu aktifkan mode demo (`DEMO_MODE=true` atau client-side demo) yang menolak start bila mengarah ke DB berakhiran `_prod`.
 2. Buat `seed-demo.ts` yang idempoten dengan data realistis berlabel peran (tanpa nama pribadi).
 3. Bungkus aplikasi dalam session manager berbatas (TTL + LRU) atau schema/storage terpisah per pengunjung.
 4. Pasang route `/` (Demo Hub), `GET /demo/enter?target=<peran>` (auto-set cookie sesi), dan `POST /api/demo/reset` (reset sesi pemanggil + perbarui cookie sesi).
-5. Injeksi bar switcher hanya pada response HTML saat `DEMO_MODE=true`.
-6. Deploy di folder, port, dan proses PM2 terpisah dari aplikasi live klien.
+5. Injeksi bar switcher hanya pada response HTML saat mode demo aktif.
+6. Deploy di folder, port, dan proses PM2 (atau static hosting) terpisah dari aplikasi live klien.
 
 ## 7. Deploy Terpisah & Tautan Landing
 - Bangun dan jalankan proses demo dari folder/port terpisah (mis. `/var/www/cafe-demo`, PM2 `cafe-demo`, port `3007`) sehingga aplikasi live klien tidak perlu di-restart atau disentuh.
