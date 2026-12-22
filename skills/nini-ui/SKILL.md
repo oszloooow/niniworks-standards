@@ -14,7 +14,7 @@ Pakai komponen standar. Jangan menulis tombol, input uang, input password, pilih
 - Warna lewat variabel token. Aksen `#ff6a00`, tombol utama `#c2410c`, latar `#fbf8f3`, tinta `#1f1a14`. Mode terang saja. Tanpa hex mentah di komponen.
 - Plus Jakarta Sans. Semua teks Bahasa Indonesia.
 - Kontrol tinggi 44px, label tombol satu baris, tanpa scroll horizontal di 320 sampai 2560px dan HP mendatar.
-- Uang pakai `MoneyInput`, desimal pakai `DecimalInput`, password pakai `PasswordInput`, OTP pakai `OtpInput`, pilihan cari dengan tambah cepat pakai `Combobox` (`SearchableSelect`), kartu yang bisa diklik pakai `InteractiveCard`. Bukan `<input>` atau `<button>` biasa.
+- Uang pakai `MoneyInput`, desimal pakai `DecimalInput`, password pakai `PasswordInput`, OTP pakai `OtpInput`, pilihan cari dengan tambah cepat pakai `Combobox` (`SearchableSelect`), kartu yang bisa diklik pakai `InteractiveCard`, dan aksi per baris tabel pakai `ActionGroup` + `ActionButton` (ikon ringkas bertone lembut + tooltip instan saat hover/fokus). Bukan `<input>` atau `<button>` biasa.
 - Warna untuk konteks non-CSS (`opengraph-image.tsx`, `manifest.ts`, canvas) pakai `nwTokens`. Dokumen cetak resmi (invoice, nota, kwitansi, surat jalan) pakai `DocumentSheet`.
 - Tombol simpan tidak bisa diklik dua kali; isian tidak hilang saat gagal; error di bawah field.
 - Setiap daftar punya tampilan memuat, kosong (`EmptyState`), dan gagal (`ErrorState` dengan "Coba lagi").

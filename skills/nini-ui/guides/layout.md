@@ -23,7 +23,7 @@ Status bersudut 6px dan tidak pernah berbayangan. Komponen dan props sama; beda 
 
 ## Tombol
 - Satu tinggi 44px. Label satu baris (`whitespace-nowrap`, ikon `shrink-0`); wadahnya yang turun baris (`flex max-w-full flex-wrap gap-2`).
-- Aksi per baris sama lebar: pakai `ActionGroup`.
+- Aksi per baris tabel/kartu: pakai `ActionGroup` (sejajar horizontal) berisi `ActionButton` (tombol ikon ringkas dengan warna lembut per makna: `neutral`, `accent`, `success`, `warning`, `danger`, `info` + tooltip instan saat hover/fokus lewat portal agar tidak terpotong `overflow`). Jangan menumpuk tombol teks panjang di kolom Aksi tabel.
 - Kartu yang bisa dipilih atau diklik (mis. katalog kasir): pakai `InteractiveCard` (atau `cardButtonClass`) berbasis `<button type="button">`, bukan `Button` aksi satu baris atau `<div onClick>`.
 - Konteks non-CSS (`opengraph-image.tsx`, `manifest.ts`, canvas): pakai `nwTokens` dari `niniworks-base`.
 - Halaman HTML statis non-Next.js (mis. landing page `niniworks.com`): muat `https://template.niniworks.com/tokens.css` dan pasang `data-gaya="fun"` atau `data-gaya="pro"` pada `<html>`.

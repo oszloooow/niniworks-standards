@@ -5,10 +5,12 @@
 - Uang dan angka rata kanan dengan `tabular-nums`. Rupiah lewat `formatRupiah`, tanggal lewat `formatTanggal` (`15 Des 2026`, WIB).
 - Tiga keadaan: memuat (`Skeleton`), kosong (`EmptyState` menyebut langkah berikutnya), gagal (`ErrorState` + "Coba lagi").
 - Status pakai `Badge`.
-- Aksi per baris di kolom `AKSI`: pakai **tombol ikon kotak-membulat berlatar lembut** (seperti pola `MHC-v2`), sejajar rapat dalam satu baris:
-  - **Lihat / Detail:** netral (`bg-soft text-ink` / `border-line`).
-  - **Verifikasi / Dokumen / Setujui:** hijau lembut (`bg-success-soft text-success`).
-  - **Edit / Ubah:** aksen lembut (`bg-accent-soft text-accent-strong`).
-  - **Hapus / Batalkan:** merah lembut (`bg-danger-soft text-danger`), wajib membuka `ConfirmDialog` yang menyebut nama datanya.
-  - Setiap tombol ikon wajib punya `title` dan `aria-label` jelas (area sentuh nyaman di layar sentuh). Di layar sempit/kartu HP, tombol berlabel lewat `ActionGroup` tetap boleh dipakai.
+- Aksi per baris di kolom `AKSI`: pakai `<ActionGroup>` berisi `<ActionButton label="..." tone="..." icon={...} />` dari kit Niniworks (tombol ikon kotak-membulat berlatar lembut sejajar horizontal dengan tooltip instan saat hover/fokus lewat portal agar tidak terpotong `overflow`):
+  - **Lihat / Detail / Cetak:** `tone="neutral"` (`bg-soft text-ink`).
+  - **Verifikasi / Lunas / Cairkan / Bayar:** `tone="success"` (`bg-success-soft text-success`).
+  - **Setujui / Info:** `tone="info"` (`bg-info-soft text-info`).
+  - **Edit / Ubah / Aksi utama khusus:** `tone="accent"` (`bg-accent-soft text-accent-strong`).
+  - **Peringatan / Tunda:** `tone="warning"` (`bg-warning-soft text-warning`).
+  - **Hapus / Tolak / Batalkan:** `tone="danger"` (`bg-danger-soft text-danger`), wajib membuka `ConfirmDialog` yang menyebut nama datanya.
+  - Prop `label` wajib diisi (dipakai untuk `aria-label` sekaligus teks tooltip). Ukuran otomatis `36×36px` di desktop dan `44×44px` di HP. Jangan menumpuk tombol teks panjang di kolom `AKSI`.
 - Logika murni tersedia untuk uji: `filterRows`, `sortRows`, `paginate`.
